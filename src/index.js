@@ -67,11 +67,11 @@ const start = async () => {
   loadEvents(client);
 
   process.on('unhandledRejection', (error) => {
-    logger.error('Unhandled promise rejection', { error: error.message });
+    logger.error('Unhandled promise rejection', { error: error?.message, stack: error?.stack });
   });
 
   process.on('uncaughtException', (error) => {
-    logger.error('Uncaught exception', { error: error.message });
+    logger.error('Uncaught exception', { error: error?.message, stack: error?.stack });
   });
 
   await client.login(config.discordToken);
