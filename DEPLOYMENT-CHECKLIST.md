@@ -14,7 +14,8 @@ This checklist is intentionally pre-deployment only. It does not assume the bot 
 
 - Choose a host platform.
 - Decide where secrets will be stored.
-- Decide how `.data/social-posts.json` will persist.
+- Decide how runtime state will persist: point `DATA_DIR` to a persistent volume (it holds `guild-setups/`, `social-posts.json` and `build-jobs/`).
+- Set `NODE_ENV=production` so no debug files are written.
 - Confirm `npm install` and `npm start` work from a clean checkout.
 - Confirm `npm run register-commands` can be run from a non-local environment when needed.
 - Confirm the bot has all required Discord permissions.
@@ -28,3 +29,6 @@ This checklist is intentionally pre-deployment only. It does not assume the bot 
 - Validate welcome flow.
 - Validate `siteStatus`.
 - Validate social watcher duplicate protection.
+- Run `npm run verify-safe` (also runs in GitHub Actions).
+- Server builder dry test: `/server preview` on a test server, then `/server setup reset:true` on an empty test server with `DISCORD_TEMPLATE_EXECUTION_ENABLED=true`.
+- Check `/server status` shows the bound welcome/status/socials channels and staff roles.

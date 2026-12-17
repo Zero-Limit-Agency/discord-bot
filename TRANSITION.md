@@ -1,6 +1,8 @@
 # Discord Bot Transition Audit
 
-Last updated: 2026-05-13
+Last updated: 2026-12-17
+
+> Update 2026-12-17: the code now lives on GitHub (CI runs `npm run verify-safe`). Runtime state is stored under `DATA_DIR` (default `.data/`), which now also contains `guild-setups/` written by the server builder. Back it up with `social-posts.json`. The sections below describe the May 2026 situation.
 
 ## Goal
 
