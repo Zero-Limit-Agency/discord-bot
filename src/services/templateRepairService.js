@@ -1,4 +1,10 @@
 const { slugifyTemplateName } = require('./draftTemplateStore');
+const {
+  bindingChannelKeys,
+  channelRefKeys,
+  normalizeBindings,
+  normalizeServerSettings,
+} = require('./serverSettings');
 
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const EMBED_TITLE_MAX_LENGTH = 256;
@@ -115,7 +121,7 @@ const repairRole = (role, index, repairWarnings) => {
   return repairedRole;
 };
 
-const repairCategory = (category, index, repairWarnings) => {
+const repairCategory = (category, index, repairWarnings, roleLookup = null) => {
   if (!isPlainObject(category)) {
     return category;
   }
@@ -132,12 +138,22 @@ const repairCategory = (category, index, repairWarnings) => {
     repairWarnings.push(`categories[${index}] copied key into missing id.`);
   }
 
+  if (roleLookup && repairedCategory.permissions !== undefined) {
+    repairedCategory.permissions = repairChannelPermissions(
+      repairedCategory.permissions,
+      index,
+      repairWarnings,
+      roleLookup,
+      'categories',
+    );
+  }
+
   return repairedCategory;
 };
 
-const repairChannelPermissions = (permissions, index, repairWarnings, roleLookup) => {
+const repairChannelPermissions = (permissions, index, repairWarnings, roleLookup, collection = 'channels') => {
   if (typeof permissions === 'string' && permissions.trim()) {
-    repairWarnings.push(`channels[${index}].permissions string was converted to an @everyone overwrite object.`);
+    repairWarnings.push(`${collection}[${index}].permissions string was converted to an @everyone overwrite object.`);
     return [createEveryoneOverwrite(permissions)];
   }
 
@@ -152,13 +168,13 @@ const repairChannelPermissions = (permissions, index, repairWarnings, roleLookup
   const allStrings = permissions.every((entry) => typeof entry === 'string');
 
   if (allStrings) {
-    repairWarnings.push(`Converted simple permission array to @everyone overwrite objects for channels[${index}].`);
+    repairWarnings.push(`Converted simple permission array to @everyone overwrite objects for ${collection}[${index}].`);
     return [createEveryoneOverwrite(permissions)];
   }
 
   return permissions.map((entry, permissionIndex) => {
     if (typeof entry === 'string' && entry.trim()) {
-      repairWarnings.push(`channels[${index}].permissions[${permissionIndex}] string was converted to an @everyone overwrite object.`);
+      repairWarnings.push(`${collection}[${index}].permissions[${permissionIndex}] string was converted to an @everyone overwrite object.`);
       return createEveryoneOverwrite(entry);
     }
 
@@ -170,7 +186,7 @@ const repairChannelPermissions = (permissions, index, repairWarnings, roleLookup
 
     if (!repairedEntry.target && repairedEntry.roleId) {
       repairedEntry.target = repairedEntry.roleId;
-      repairWarnings.push(`channels[${index}].permissions[${permissionIndex}] converted roleId to target.`);
+      repairWarnings.push(`${collection}[${index}].permissions[${permissionIndex}] converted roleId to target.`);
     }
 
     if (repairedEntry.target) {
@@ -178,21 +194,21 @@ const repairChannelPermissions = (permissions, index, repairWarnings, roleLookup
 
       if (resolvedRoleRef && resolvedRoleRef !== repairedEntry.target) {
         repairedEntry.target = resolvedRoleRef;
-        repairWarnings.push(`channels[${index}].permissions[${permissionIndex}] resolved role reference "${entry.target}" to "${resolvedRoleRef}".`);
+        repairWarnings.push(`${collection}[${index}].permissions[${permissionIndex}] resolved role reference "${entry.target}" to "${resolvedRoleRef}".`);
       }
     }
 
     if (!Array.isArray(repairedEntry.allow)) {
       repairedEntry.allow = toStringArray(repairedEntry.allow);
       if (repairedEntry.allow.length || repairedEntry.allow === []) {
-        repairWarnings.push(`channels[${index}].permissions[${permissionIndex}].allow was normalized to an array.`);
+        repairWarnings.push(`${collection}[${index}].permissions[${permissionIndex}].allow was normalized to an array.`);
       }
     }
 
     if (!Array.isArray(repairedEntry.deny)) {
       repairedEntry.deny = toStringArray(repairedEntry.deny);
       if (repairedEntry.deny.length || repairedEntry.deny === []) {
-        repairWarnings.push(`channels[${index}].permissions[${permissionIndex}].deny was normalized to an array.`);
+        repairWarnings.push(`${collection}[${index}].permissions[${permissionIndex}].deny was normalized to an array.`);
       }
     }
 
@@ -339,10 +355,10 @@ const repairTemplate = (template) => {
     const repairedRoles = Array.isArray(template.roles)
       ? template.roles.map((role, index) => repairRole(role, index, repairWarnings))
       : template.roles;
-    const repairedCategories = Array.isArray(template.categories)
-      ? template.categories.map((category, index) => repairCategory(category, index, repairWarnings))
-      : template.categories;
     const roleLookup = createLookupMaps(repairedRoles);
+    const repairedCategories = Array.isArray(template.categories)
+      ? template.categories.map((category, index) => repairCategory(category, index, repairWarnings, roleLookup))
+      : template.categories;
     const categoryLookup = createLookupMaps(repairedCategories);
     const repairedChannels = Array.isArray(template.channels)
       ? template.channels.map((channel, index) => repairChannelWithLookups(
@@ -362,6 +378,52 @@ const repairTemplate = (template) => {
       channels: repairedChannels,
       welcomeEmbeds: repairWelcomeEmbeds(template.welcomeEmbeds, repairWarnings),
     };
+
+    const resolveChannelField = (container, key, label) => {
+      if (!container || !container[key]) {
+        return;
+      }
+
+      const resolvedChannelRef = resolveReference(container[key], channelLookup);
+
+      if (resolvedChannelRef && resolvedChannelRef !== container[key]) {
+        repairWarnings.push(`${label} resolved channel reference "${container[key]}" to "${resolvedChannelRef}".`);
+        container[key] = resolvedChannelRef;
+      }
+    };
+
+    repairedTemplate.welcomeEmbeds = repairedTemplate.welcomeEmbeds.map((embed, index) => {
+      if (!isPlainObject(embed) || !embed.channelId) {
+        return embed;
+      }
+
+      const repairedEmbed = { ...embed };
+      resolveChannelField(repairedEmbed, 'channelId', `welcomeEmbeds[${index}].channelId`);
+      return repairedEmbed;
+    });
+
+    const settings = normalizeServerSettings(template.settings, repairWarnings);
+
+    if (settings) {
+      channelRefKeys.forEach((key) => resolveChannelField(settings, key, `settings.${key}`));
+      repairedTemplate.settings = settings;
+    } else {
+      delete repairedTemplate.settings;
+    }
+
+    const bindings = normalizeBindings(template.bindings, repairWarnings);
+
+    if (bindings) {
+      bindingChannelKeys.forEach((key) => resolveChannelField(bindings, key, `bindings.${key}`));
+
+      if (bindings.staffRoleIds) {
+        bindings.staffRoleIds = bindings.staffRoleIds.map((roleRef) => resolveReference(roleRef, roleLookup) || roleRef);
+      }
+
+      repairedTemplate.bindings = bindings;
+    } else {
+      delete repairedTemplate.bindings;
+    }
 
     if (repairedTemplate.onboardingChannelId) {
       const resolvedChannelRef = resolveReference(repairedTemplate.onboardingChannelId, channelLookup);

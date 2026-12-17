@@ -47,6 +47,15 @@ const resolveDependencies = (dependsOn, runtimeRefs) => {
   };
 };
 
+const resolveOverwrites = (overwrites, runtimeRefs) => (overwrites || []).map((overwrite) => ({
+  roleRef: overwrite.roleRef,
+  roleId: overwrite.roleRef === '@everyone'
+    ? null
+    : runtimeRefs[`FUTURE_ROLE_${overwrite.roleRef}`] || null,
+  allow: overwrite.allow,
+  deny: overwrite.deny,
+}));
+
 const executeStepWithAdapter = async (step, adapter, runtimeRefs) => {
   switch (step.action) {
     case 'create_role':
@@ -58,6 +67,7 @@ const executeStepWithAdapter = async (step, adapter, runtimeRefs) => {
       return adapter.createCategory({
         templateRef: step.templateRef,
         payload: step.payload,
+        resolvedOverwrites: resolveOverwrites(step.payload.permissionOverwrites, runtimeRefs),
       });
     case 'create_channel':
       return adapter.createChannel({
@@ -66,6 +76,7 @@ const executeStepWithAdapter = async (step, adapter, runtimeRefs) => {
         resolvedParentId: step.payload.parent
           ? runtimeRefs[`FUTURE_CATEGORY_${step.payload.parent}`] || null
           : null,
+        resolvedOverwrites: resolveOverwrites(step.payload.permissionOverwrites, runtimeRefs),
       });
     case 'apply_channel_overwrite':
       return adapter.applyPermissionOverwrite({
@@ -85,12 +96,56 @@ const executeStepWithAdapter = async (step, adapter, runtimeRefs) => {
           ? runtimeRefs[`FUTURE_CHANNEL_${step.targetChannelRef}`] || null
           : null,
       });
+    case 'apply_server_settings': {
+      if (typeof adapter.applyServerSettings !== 'function') {
+        return { ok: false, error: 'This adapter cannot apply server settings.' };
+      }
+
+      const resolvedChannelIds = Object.fromEntries(Object.entries(step.payload.channelRefs || {})
+        .map(([key, channelRef]) => [key, runtimeRefs[`FUTURE_CHANNEL_${channelRef}`] || null])
+        .filter(([, runtimeId]) => Boolean(runtimeId)));
+
+      return adapter.applyServerSettings({
+        payload: step.payload,
+        resolvedChannelIds,
+      });
+    }
     default:
       return {
         ok: false,
         error: `Unsupported action "${step.action}".`,
       };
   }
+};
+
+// Creation steps build the server skeleton: if one fails the run halts and
+// can be rolled back. Cosmetic steps (embeds, settings) are best effort.
+const criticalActions = new Set(['create_role', 'create_category', 'create_channel', 'apply_channel_overwrite']);
+
+const createdResourceKinds = {
+  create_role: 'role',
+  create_category: 'category',
+  create_channel: 'channel',
+};
+
+const rollbackCreatedResources = async (createdResources, adapter) => {
+  const results = [];
+
+  if (typeof adapter.deleteResource !== 'function') {
+    return { attempted: false, results };
+  }
+
+  // Reverse order: channels before categories before roles.
+  for (const resource of [...createdResources].reverse()) {
+    try {
+      const result = await adapter.deleteResource(resource);
+      results.push({ ...resource, ok: Boolean(result?.ok), error: result?.error || null });
+    } catch (error) {
+      results.push({ ...resource, ok: false, error: error.message });
+    }
+  }
+
+  return { attempted: true, results };
 };
 
 const registerRuntimeOutput = (step, adapterResult, runtimeRefs) => {
@@ -157,6 +212,7 @@ const executeTemplateRunFromPlan = async (executionPlanResult, adapter, options 
 
   const runtimeRefs = {};
   const phaseLogs = [];
+  const createdResources = [];
   let executionHalted = false;
 
   for (const phase of executionPlanResult.plan.phases) {
@@ -194,7 +250,7 @@ const executeTemplateRunFromPlan = async (executionPlanResult, adapter, options 
           warnings: [],
           payload: step.payload,
         });
-        executionHalted = options.stopOnFailure === true;
+        executionHalted = executionHalted || (options.stopOnFailure === true && criticalActions.has(step.action));
         continue;
       }
 
@@ -214,11 +270,27 @@ const executeTemplateRunFromPlan = async (executionPlanResult, adapter, options 
             warnings: [],
             payload: step.payload,
           });
-          executionHalted = options.stopOnFailure === true;
+          executionHalted = executionHalted || (options.stopOnFailure === true && criticalActions.has(step.action));
           continue;
         }
 
         registerRuntimeOutput(step, adapterResult, runtimeRefs);
+
+        if (createdResourceKinds[step.action] && adapterResult.runtimeId) {
+          createdResources.push({
+            kind: createdResourceKinds[step.action],
+            id: adapterResult.runtimeId,
+            templateRef: step.templateRef,
+          });
+        }
+
+        if (typeof options.onStep === 'function') {
+          try {
+            await options.onStep({ phase, step, status: 'success' });
+          } catch (callbackError) {
+            logger.warn('Run progress callback failed', { error: callbackError.message });
+          }
+        }
 
         stepLogs.push({
           phase: phase.name,
@@ -229,7 +301,7 @@ const executeTemplateRunFromPlan = async (executionPlanResult, adapter, options 
           resolvedDependencies: dependencyCheck.resolved,
           missingDependencies: [],
           errors: [],
-          warnings: [],
+          warnings: adapterResult.warnings || [],
           payload: step.payload,
           adapterResult,
         });
@@ -246,7 +318,7 @@ const executeTemplateRunFromPlan = async (executionPlanResult, adapter, options 
           warnings: [],
           payload: step.payload,
         });
-        executionHalted = options.stopOnFailure === true;
+        executionHalted = executionHalted || (options.stopOnFailure === true && criticalActions.has(step.action));
       }
     }
 
@@ -258,6 +330,20 @@ const executeTemplateRunFromPlan = async (executionPlanResult, adapter, options 
   }
 
   const runLog = createRunLog(executionPlanResult, phaseLogs, runtimeRefs);
+  runLog.createdResources = createdResources;
+  runLog.halted = executionHalted;
+  runLog.rollback = { attempted: false, results: [] };
+
+  if (executionHalted && options.rollbackOnFailure === true && createdResources.length) {
+    logger.warn('Rolling back created Discord resources after a failed run', {
+      template: executionPlanResult.slug,
+      resources: createdResources.length,
+    });
+    runLog.rollback = await rollbackCreatedResources(createdResources, adapter);
+    runLog.finalStatus = 'rolled_back';
+    // Nothing remains: drop runtime refs so they are not persisted.
+    runLog.runtimeRefs = {};
+  }
   const debugFilePath = writeDebugRun(options.debugDirectoryPath, executionPlanResult.slug, runLog);
 
   logger.info('Discord template run completed', {
@@ -335,11 +421,13 @@ const executeLiveRun = async (slug, adapter) => {
   };
 };
 
-const executeLiveRunFromPlan = async (executionPlanResult, adapter) => {
+const executeLiveRunFromPlan = async (executionPlanResult, adapter, runOptions = {}) => {
   const result = await executeTemplateRunFromPlan(executionPlanResult, adapter, {
     mode: 'live-run',
     debugDirectoryPath: liveRunDebugDirectoryPath,
     stopOnFailure: true,
+    rollbackOnFailure: runOptions.rollbackOnFailure !== false,
+    onStep: runOptions.onStep,
   });
 
   if (!result.ok) {
@@ -358,6 +446,7 @@ const executeLiveRunFromPlan = async (executionPlanResult, adapter) => {
 };
 
 module.exports = {
+  rollbackCreatedResources,
   executeDryRun,
   executeLiveRun,
   executeLiveRunFromPlan,

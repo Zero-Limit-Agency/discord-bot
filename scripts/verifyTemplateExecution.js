@@ -110,7 +110,7 @@ const evaluateFixture = async (fileName) => {
   assertIncludes(errors, expected.errorIncludes || [], 'Error', failures);
 
   if (typeof expected.overwriteStepCount === 'number') {
-    const overwriteStepCount = planResult?.plan?.phases?.[3]?.steps?.length || 0;
+    const overwriteStepCount = planResult?.plan?.summary?.overwriteCount || 0;
 
     if (overwriteStepCount !== expected.overwriteStepCount) {
       failures.push(`Expected overwrite step count ${expected.overwriteStepCount} but got ${overwriteStepCount}.`);
@@ -126,7 +126,7 @@ const evaluateFixture = async (fileName) => {
   }
 
   if (expected.onboardingTarget) {
-    const onboardingTarget = planResult?.plan?.phases?.[4]?.steps?.[0]?.targetChannelRef || null;
+    const onboardingTarget = planResult?.plan?.phases?.flatMap((phase) => phase.steps).find((step) => step.action === 'publish_onboarding_embed')?.targetChannelRef || null;
 
     if (onboardingTarget !== expected.onboardingTarget) {
       failures.push(`Expected onboarding target "${expected.onboardingTarget}" but got "${onboardingTarget}".`);

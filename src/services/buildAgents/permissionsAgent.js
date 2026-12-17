@@ -11,7 +11,7 @@ const buildPermissionsAgentRequest = ({ architecture, normalizedBrief, model, co
         'Return exactly one valid JSON object.',
         'Do not use markdown.',
         'Do not add prose before or after the JSON.',
-        'Use only these supported permissions: view_channel, send_messages, manage_messages, manage_channels, connect, speak, read_message_history, mention_everyone, attach_files, embed_links.',
+        'Use only these supported permissions: view_channel, send_messages, manage_messages, manage_channels, connect, speak, read_message_history, mention_everyone, attach_files, embed_links, add_reactions, use_application_commands, create_public_threads, send_messages_in_threads, manage_threads, stream, mute_members, move_members, manage_roles, manage_nicknames, kick_members, ban_members, moderate_members. Server-wide moderation permissions (kick_members, ban_members, moderate_members, manage_nicknames) belong in role permissions, never in channel overwrites.',
         'Use the principle of least privilege.',
         'Keep @everyone limited by default.',
         'Every channelOverwrites entry must point to a real channel reference.',

@@ -41,7 +41,23 @@ const postOnboardingEmbed = async ({ targetChannelRef, payload }) => ({
   payload,
 });
 
+const applyServerSettings = async ({ payload, resolvedChannelIds }) => ({
+  ok: true,
+  action: 'applyServerSettings',
+  simulatedId: createSimulatedId('SETTINGS', 'guild'),
+  payload,
+  resolvedChannelIds,
+});
+
+const deleteResource = async ({ kind, id }) => ({
+  ok: true,
+  action: 'deleteResource',
+  simulatedId: createSimulatedId('DELETE', `${kind}_${id}`),
+});
+
 module.exports = {
+  applyServerSettings,
+  deleteResource,
   createRole,
   createCategory,
   createChannel,

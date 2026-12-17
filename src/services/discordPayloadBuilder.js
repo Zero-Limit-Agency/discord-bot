@@ -11,6 +11,9 @@ const {
   analyzeTemplateMapping,
   mapChannelType,
   mapPermission,
+  normalizePermissionName,
+  roleOnlyPermissions,
+  voiceOnlyPermissions,
 } = require('./discordTemplateMapper');
 
 const debugDirectoryPath = path.join(process.cwd(), 'debug', 'generated-payloads');
@@ -21,22 +24,37 @@ const ensureDebugDirectory = () => {
   fs.mkdirSync(debugDirectoryPath, { recursive: true });
 };
 
-const normalizePermissionList = (permissions = []) => permissions
+const normalizePermissionList = (permissions = []) => (Array.isArray(permissions) ? permissions : [])
   .filter((permission) => typeof permission === 'string')
-  .map((permission) => permission.trim().toLowerCase())
+  .map(normalizePermissionName)
   .filter(Boolean);
+
+const textOnlyOnVoicePermissions = ['send_messages', 'manage_messages', 'read_message_history', 'attach_files', 'embed_links'];
 
 const buildPermissionBitfield = (permissions, pathLabel, warnings, errors, channelType = null) => {
   const normalizedPermissions = normalizePermissionList(permissions);
   let bitfield = 0n;
 
+  const isRole = channelType === 'role';
+  const isCategory = channelType === 'category';
+
   normalizedPermissions.forEach((permission) => {
-    if ((channelType === 'role' || (channelType && channelType !== 'voice')) && ['connect', 'speak'].includes(permission)) {
+    if (!isRole && roleOnlyPermissions.has(permission)) {
+      warnings.push(`${pathLabel} dropped server-wide permission "${permission}" from a channel overwrite.`);
+      return;
+    }
+
+    if (isRole && ['connect', 'speak'].includes(permission)) {
       warnings.push(`${pathLabel} dropped voice-oriented permission "${permission}" outside a voice channel overwrite.`);
       return;
     }
 
-    if (channelType === 'voice' && ['send_messages', 'manage_messages', 'read_message_history', 'attach_files', 'embed_links'].includes(permission)) {
+    if (!isRole && !isCategory && channelType && channelType !== 'voice' && voiceOnlyPermissions.has(permission)) {
+      warnings.push(`${pathLabel} dropped voice-oriented permission "${permission}" outside a voice channel overwrite.`);
+      return;
+    }
+
+    if (channelType === 'voice' && textOnlyOnVoicePermissions.includes(permission)) {
       warnings.push(`${pathLabel} dropped text-oriented permission "${permission}" on a voice channel.`);
       return;
     }
@@ -104,7 +122,54 @@ const buildOverwritePayload = (overwrite, pathLabel, channelType, roleIds, warni
   };
 };
 
-const buildChannelPayload = (channel, index, roleIds, warnings, errors) => {
+/**
+ * Merges category overwrites (inherited) with channel overwrites (explicit).
+ * Channel bits win over category bits for the same target, mirroring how a
+ * Discord admin would "sync then tweak" a channel.
+ */
+const mergeOverwrites = (inherited = [], explicit = []) => {
+  const merged = new Map();
+
+  inherited.forEach((overwrite) => {
+    merged.set(overwrite.roleRef, {
+      ...overwrite,
+      allow: BigInt(overwrite.allow),
+      deny: BigInt(overwrite.deny),
+    });
+  });
+
+  explicit.forEach((overwrite) => {
+    const allow = BigInt(overwrite.allow);
+    const deny = BigInt(overwrite.deny);
+    const current = merged.get(overwrite.roleRef);
+
+    if (!current) {
+      merged.set(overwrite.roleRef, { ...overwrite, allow, deny });
+      return;
+    }
+
+    merged.set(overwrite.roleRef, {
+      ...current,
+      allow: (current.allow & ~deny) | allow,
+      deny: (current.deny & ~allow) | deny,
+    });
+  });
+
+  return Array.from(merged.values()).map((overwrite) => ({
+    ...overwrite,
+    allow: overwrite.allow.toString(),
+    deny: overwrite.deny.toString(),
+  }));
+};
+
+const toPlanOverwrite = (overwrite) => ({
+  type: overwrite.discordPayload.type,
+  allow: overwrite.discordPayload.allow,
+  deny: overwrite.discordPayload.deny,
+  roleRef: overwrite.targetRef,
+});
+
+const buildChannelPayload = (channel, index, roleIds, warnings, errors, categoryOverwritesById = new Map()) => {
   const internalId = channel.id || channel.key;
   const mappedType = mapChannelType(channel.type);
 
@@ -123,6 +188,11 @@ const buildChannelPayload = (channel, index, roleIds, warnings, errors) => {
     )).filter(Boolean)
     : [];
 
+  const explicitOverwrites = permissionOverwrites.map(toPlanOverwrite);
+  const inheritedOverwrites = channel.syncWithCategory === false
+    ? []
+    : (categoryOverwritesById.get(channel.categoryId) || []);
+
   return {
     templateChannelId: internalId,
     parentRef: channel.categoryId || null,
@@ -130,24 +200,40 @@ const buildChannelPayload = (channel, index, roleIds, warnings, errors) => {
       name: channel.name,
       type: mappedType,
       topic: channel.topic || undefined,
+      nsfw: channel.nsfw === true ? true : undefined,
+      rateLimitPerUser: Number.isInteger(channel.slowmode) && channel.slowmode > 0
+        ? Math.min(channel.slowmode, 21600)
+        : undefined,
+      userLimit: channel.type === 'voice' && Number.isInteger(channel.userLimit) && channel.userLimit > 0
+        ? Math.min(channel.userLimit, 99)
+        : undefined,
       parent: channel.categoryId || undefined,
-      permissionOverwrites: permissionOverwrites.map((overwrite) => ({
-        type: overwrite.discordPayload.type,
-        allow: overwrite.discordPayload.allow,
-        deny: overwrite.discordPayload.deny,
-        roleRef: overwrite.targetRef,
-      })),
+      permissionOverwrites: mergeOverwrites(inheritedOverwrites, explicitOverwrites),
     },
   };
 };
 
-const buildCategoryPayload = (category) => ({
-  templateCategoryId: category.id || category.key,
-  discordPayload: {
-    name: category.name,
-    position: Number.isInteger(category.position) ? category.position : undefined,
-  },
-});
+const buildCategoryPayload = (category, index, roleIds, warnings, errors) => {
+  const permissionOverwrites = Array.isArray(category.permissions)
+    ? category.permissions.map((overwrite, overwriteIndex) => buildOverwritePayload(
+      overwrite,
+      `categories[${index}].permissions[${overwriteIndex}]`,
+      'category',
+      roleIds,
+      warnings,
+      errors,
+    )).filter(Boolean)
+    : [];
+
+  return {
+    templateCategoryId: category.id || category.key,
+    discordPayload: {
+      name: category.name,
+      position: Number.isInteger(category.position) ? category.position : undefined,
+      permissionOverwrites: permissionOverwrites.map(toPlanOverwrite),
+    },
+  };
+};
 
 const buildEmbedPayload = (embed, index, warnings) => {
   const builder = new EmbedBuilder();
@@ -182,6 +268,7 @@ const buildEmbedPayload = (embed, index, warnings) => {
 
   return {
     templateEmbedIndex: index + 1,
+    targetChannelRef: typeof embed.channelId === 'string' && embed.channelId.trim() ? embed.channelId.trim() : null,
     discordPayload: builder.toJSON(),
   };
 };
@@ -225,8 +312,19 @@ const buildDiscordPayloadsFromLoaded = (loaded) => {
   const roleIds = new Set(loaded.template.roles.map((role) => role.id || role.key).filter(Boolean));
 
   const rolePayloads = loaded.template.roles.map((role, index) => buildRolePayload(role, index, warnings, errors));
-  const categoryPayloads = loaded.template.categories.map((category) => buildCategoryPayload(category));
-  const channelPayloads = loaded.template.channels.map((channel, index) => buildChannelPayload(channel, index, roleIds, warnings, errors));
+  const categoryPayloads = loaded.template.categories.map((category, index) => buildCategoryPayload(category, index, roleIds, warnings, errors));
+  const categoryOverwritesById = new Map(categoryPayloads.map((category) => [
+    category.templateCategoryId,
+    category.discordPayload.permissionOverwrites,
+  ]));
+  const channelPayloads = loaded.template.channels.map((channel, index) => buildChannelPayload(
+    channel,
+    index,
+    roleIds,
+    warnings,
+    errors,
+    categoryOverwritesById,
+  ));
   const embedPayloads = loaded.template.welcomeEmbeds.map((embed, index) => buildEmbedPayload(embed, index, warnings));
 
   const payloads = {
@@ -311,6 +409,7 @@ const buildDiscordPayloads = (slug) => {
 };
 
 module.exports = {
+  mergeOverwrites,
   buildDiscordPayloads,
   buildDiscordPayloadsFromLoaded,
 };

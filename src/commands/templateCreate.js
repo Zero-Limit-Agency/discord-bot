@@ -66,7 +66,10 @@ const createTemplateCreateEmbed = (slug, result, diagnostics = {}) => {
           `Created: ${result.liveRun.summary.successCount}`,
           `Blocked: ${result.liveRun.summary.blockedCount}`,
           `Failed: ${result.liveRun.summary.failedCount}`,
-        ].join('\n'),
+          result.liveRun.rollback?.attempted
+            ? `Rolled back: ${result.liveRun.rollback.results.filter((entry) => entry.ok).length}/${result.liveRun.rollback.results.length}`
+            : null,
+        ].filter(Boolean).join('\n'),
         inline: false,
       },
       {
@@ -96,7 +99,11 @@ module.exports = {
     .addBooleanOption((option) => option
       .setName('confirm')
       .setDescription('Must be true to allow live creation.')
-      .setRequired(true)),
+      .setRequired(true))
+    .addBooleanOption((option) => option
+      .setName('rollback')
+      .setDescription('Delete everything created by this run if a creation step fails (default: true).')
+      .setRequired(false)),
   async execute(interaction) {
     if (!isStaffMember(interaction.member)) {
       await interaction.reply({
@@ -108,6 +115,7 @@ module.exports = {
 
     const templateSlug = interaction.options.getString('template', true);
     const confirm = interaction.options.getBoolean('confirm', true);
+    const rollbackOnFailure = interaction.options.getBoolean('rollback') !== false;
 
     if (confirm !== true) {
       await interaction.reply({
@@ -190,7 +198,14 @@ module.exports = {
       }
 
       const liveAdapter = createLiveDiscordExecutionAdapter(interaction.guild);
-      const liveRunResult = await executeLiveRunFromPlan(dryRunResult, liveAdapter);
+      const liveRunResult = await executeLiveRunFromPlan(dryRunResult, liveAdapter, { rollbackOnFailure });
+
+      if (liveRunResult.ok) {
+        liveRunResult.liveRun.warnings = [
+          ...(liveRunResult.liveRun.warnings || []),
+          ...(livePreflight.warnings || []),
+        ];
+      }
 
       if (!liveRunResult.ok) {
         logger.warn('Template live run failed', {

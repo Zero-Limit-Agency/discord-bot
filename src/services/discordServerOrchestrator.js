@@ -66,6 +66,62 @@ const resolveOnboardingChannelRef = (template, payloads, warnings, errors) => {
   return null;
 };
 
+const channelRefSettings = ['systemChannelId', 'rulesChannelId', 'publicUpdatesChannelId', 'afkChannelId'];
+
+/**
+ * Builds the optional final step that edits guild-level settings
+ * (verification level, system/rules/AFK channels, ...). Template channel refs
+ * are resolved to runtime IDs by the runner through dependsOn placeholders.
+ */
+const buildServerSettingsStep = (template, placeholders, warnings) => {
+  const settings = template.settings;
+
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    return null;
+  }
+
+  const payload = {};
+  const channelRefs = {};
+  const dependsOn = [];
+
+  ['serverName', 'verificationLevel', 'explicitContentFilter', 'defaultNotifications', 'afkTimeout', 'preferredLocale']
+    .forEach((key) => {
+      if (settings[key] !== undefined) {
+        payload[key] = settings[key];
+      }
+    });
+
+  channelRefSettings.forEach((key) => {
+    const channelRef = settings[key];
+
+    if (!channelRef) {
+      return;
+    }
+
+    const channelPlaceholder = placeholders.channelPlaceholders[channelRef];
+
+    if (!channelPlaceholder) {
+      warnings.push(`settings.${key} references unknown channel "${channelRef}" and was ignored.`);
+      return;
+    }
+
+    channelRefs[key] = channelRef;
+    dependsOn.push(channelPlaceholder);
+  });
+
+  if (!Object.keys(payload).length && !Object.keys(channelRefs).length) {
+    return null;
+  }
+
+  return {
+    stepId: 'server-settings-1',
+    action: 'apply_server_settings',
+    templateRef: 'settings',
+    payload: { ...payload, channelRefs },
+    dependsOn,
+  };
+};
+
 const buildExecutionPlanFromPayloadResult = (payloadResult) => {
   const { payloads, template, summary, buildErrors, buildWarnings } = payloadResult;
   const placeholders = createPlaceholderMaps(payloads);
@@ -82,14 +138,48 @@ const buildExecutionPlanFromPayloadResult = (payloadResult) => {
     dependsOn: [],
   }));
 
-  const phase2Steps = payloads.categories.map((category, index) => ({
-    stepId: `category-${index + 1}`,
-    action: 'create_category',
-    templateRef: category.templateCategoryId,
-    outputPlaceholder: placeholders.categoryPlaceholders[category.templateCategoryId],
-    payload: category.discordPayload,
-    dependsOn: [],
-  }));
+  // Overwrites are applied at creation time (no window where a private
+  // channel is visible). Each create step therefore depends on the roles its
+  // overwrites reference.
+  const resolveOverwriteDependencies = (ownerLabel, overwrites, dependsOn) => (overwrites || []).filter((overwrite) => {
+    const roleRef = overwrite.roleRef;
+
+    if (!roleRef || roleRef === '@everyone') {
+      return true;
+    }
+
+    const rolePlaceholder = placeholders.rolePlaceholders[roleRef];
+
+    if (!rolePlaceholder) {
+      warnings.push(`Overwrite on ${ownerLabel} references unresolved role "${roleRef}".`);
+      return false;
+    }
+
+    if (!dependsOn.includes(rolePlaceholder)) {
+      dependsOn.push(rolePlaceholder);
+      dependencies.push(`Overwrite on ${ownerLabel} depends on role ${roleRef}.`);
+    }
+
+    return true;
+  });
+
+  const phase2Steps = payloads.categories.map((category, index) => {
+    const dependsOn = [];
+    const permissionOverwrites = resolveOverwriteDependencies(
+      `category "${category.templateCategoryId}"`,
+      category.discordPayload.permissionOverwrites,
+      dependsOn,
+    );
+
+    return {
+      stepId: `category-${index + 1}`,
+      action: 'create_category',
+      templateRef: category.templateCategoryId,
+      outputPlaceholder: placeholders.categoryPlaceholders[category.templateCategoryId],
+      payload: { ...category.discordPayload, permissionOverwrites },
+      dependsOn,
+    };
+  });
 
   const phase3Steps = payloads.channels.map((channel, index) => {
     const dependsOn = [];
@@ -105,78 +195,73 @@ const buildExecutionPlanFromPayloadResult = (payloadResult) => {
       }
     }
 
+    const permissionOverwrites = resolveOverwriteDependencies(
+      `channel "${channel.templateChannelId}"`,
+      channel.discordPayload.permissionOverwrites,
+      dependsOn,
+    );
+
     return {
       stepId: `channel-${index + 1}`,
       action: 'create_channel',
       templateRef: channel.templateChannelId,
       outputPlaceholder: placeholders.channelPlaceholders[channel.templateChannelId],
-      payload: channel.discordPayload,
+      payload: { ...channel.discordPayload, permissionOverwrites },
       dependsOn,
     };
   });
 
+  const defaultOnboardingChannelRef = resolveOnboardingChannelRef(template, payloads, warnings, errors);
+  const textCapableChannelRefs = new Set(payloads.channels
+    .filter((channel) => textCapableChannelTypes.has(channel.discordPayload.type))
+    .map((channel) => channel.templateChannelId));
+
   const phase4Steps = [];
 
-  payloads.channels.forEach((channel, channelIndex) => {
-    (channel.discordPayload.permissionOverwrites || []).forEach((overwrite, overwriteIndex) => {
-      const dependsOn = [placeholders.channelPlaceholders[channel.templateChannelId]];
-      const roleRef = overwrite.roleRef;
+  payloads.embeds.forEach((embed, index) => {
+    let targetChannelRef = defaultOnboardingChannelRef;
 
-      if (roleRef && roleRef !== '@everyone') {
-        const rolePlaceholder = placeholders.rolePlaceholders[roleRef];
-
-      if (rolePlaceholder) {
-        dependsOn.push(rolePlaceholder);
-        dependencies.push(`Overwrite on ${channel.templateChannelId} depends on role ${roleRef}.`);
+    if (embed.targetChannelRef) {
+      if (textCapableChannelRefs.has(embed.targetChannelRef)) {
+        targetChannelRef = embed.targetChannelRef;
       } else {
-        warnings.push(`Overwrite on channel "${channel.templateChannelId}" references unresolved role "${roleRef}".`);
-        return;
+        warnings.push(`welcomeEmbeds[${index}].channelId "${embed.targetChannelRef}" is not a text channel of this template. Falling back to the onboarding channel.`);
       }
     }
 
+    if (!targetChannelRef) {
+      return;
+    }
+
+    const channelPlaceholder = placeholders.channelPlaceholders[targetChannelRef];
+
     phase4Steps.push({
-        stepId: `overwrite-${channelIndex + 1}-${overwriteIndex + 1}`,
-        action: 'apply_channel_overwrite',
-        targetChannelRef: channel.templateChannelId,
-        roleRef: overwrite.roleRef,
-        payload: overwrite,
-        dependsOn,
-      });
+      stepId: `onboarding-embed-${index + 1}`,
+      action: 'publish_onboarding_embed',
+      targetChannelRef,
+      payload: embed.discordPayload,
+      dependsOn: channelPlaceholder ? [channelPlaceholder] : [],
     });
+    dependencies.push(`Onboarding embed ${index + 1} depends on channel ${targetChannelRef}.`);
   });
 
-  const defaultOnboardingChannelRef = resolveOnboardingChannelRef(template, payloads, warnings, errors);
+  const phase5Steps = [];
+  const settingsStep = buildServerSettingsStep(template, placeholders, warnings);
 
-  const phase5Steps = payloads.embeds.map((embed, index) => ({
-    stepId: `onboarding-embed-${index + 1}`,
-    action: 'publish_onboarding_embed',
-    targetChannelRef: defaultOnboardingChannelRef,
-    payload: embed.discordPayload,
-    dependsOn: [],
-  }));
-
-  if (defaultOnboardingChannelRef) {
-    phase5Steps.forEach((step) => {
-      const channelPlaceholder = placeholders.channelPlaceholders[defaultOnboardingChannelRef];
-
-      if (channelPlaceholder) {
-        step.dependsOn.push(channelPlaceholder);
-        dependencies.push(`Onboarding embed depends on channel ${defaultOnboardingChannelRef}.`);
-      } else {
-        warnings.push(`Onboarding embed target channel "${defaultOnboardingChannelRef}" is not defined in channels.`);
-      }
-    });
-  } else if (phase5Steps.length > 0) {
-    phase5Steps.length = 0;
+  if (settingsStep) {
+    phase5Steps.push(settingsStep);
   }
 
   const phases = [
     { name: 'Phase 1', label: 'Create Roles', steps: phase1Steps },
     { name: 'Phase 2', label: 'Create Categories', steps: phase2Steps },
     { name: 'Phase 3', label: 'Create Channels', steps: phase3Steps },
-    { name: 'Phase 4', label: 'Apply Permission Overwrites', steps: phase4Steps },
-    { name: 'Phase 5', label: 'Publish Onboarding Embeds', steps: phase5Steps },
+    { name: 'Phase 4', label: 'Publish Onboarding Embeds', steps: phase4Steps },
+    { name: 'Phase 5', label: 'Apply Server Settings', steps: phase5Steps },
   ];
+
+  const overwriteCount = [...phase2Steps, ...phase3Steps]
+    .reduce((total, step) => total + (step.payload.permissionOverwrites || []).length, 0);
 
   const totalSteps = phases.reduce((total, phase) => total + phase.steps.length, 0);
   const status = errors.length ? 'blocked' : 'ready';
@@ -193,6 +278,7 @@ const buildExecutionPlanFromPayloadResult = (payloadResult) => {
     summary: {
       ...summary,
       totalSteps,
+      overwriteCount,
       phaseCount: phases.length,
     },
     placeholders,

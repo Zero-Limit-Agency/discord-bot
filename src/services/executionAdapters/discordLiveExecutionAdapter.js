@@ -1,4 +1,8 @@
 const { ChannelType, OverwriteType, PermissionsBitField } = require('discord.js');
+const { toGuildEditOptions } = require('../serverSettings');
+
+const communityOnlyChannelTypes = new Set([ChannelType.GuildAnnouncement, ChannelType.GuildForum]);
+const isCommunityGuild = (guild) => Array.isArray(guild?.features) && guild.features.includes('COMMUNITY');
 
 const asBigInt = (value) => {
   const parsed = BigInt(value || '0');
@@ -26,7 +30,40 @@ const findDuplicateNames = (names) => {
   return Array.from(duplicates);
 };
 
-const validateLiveExecutionPreflight = async (guild, executionPlanResult) => {
+const DISCORD_MAX_ROLES = 250;
+const DISCORD_MAX_CHANNELS = 500;
+
+const describePermissionBits = (bits) => new PermissionsBitField(bits).toArray();
+
+/**
+ * Discord refuses to let a bot grant a permission it does not have itself
+ * (error 50013), both on roles and on channel overwrites.
+ */
+const findUngrantablePermissions = (botMember, steps) => {
+  const botPermissions = botMember?.permissions;
+
+  if (!botPermissions || botPermissions.has(PermissionsBitField.Flags.Administrator)) {
+    return [];
+  }
+
+  let requested = 0n;
+
+  steps.forEach((step) => {
+    if (step.action === 'create_role') {
+      requested |= asBigInt(step.payload?.permissions);
+    }
+
+    (step.payload?.permissionOverwrites || []).forEach((overwrite) => {
+      requested |= asBigInt(overwrite.allow);
+      requested |= asBigInt(overwrite.deny);
+    });
+  });
+
+  return describePermissionBits(requested & ~botPermissions.bitfield);
+};
+
+const validateLiveExecutionPreflight = async (guild, executionPlanResult, preflightOptions = {}) => {
+  const ignoredChannelIds = new Set(preflightOptions.ignoredChannelIds || []);
   const errors = [];
   const warnings = [];
   const plan = executionPlanResult?.plan;
@@ -62,11 +99,13 @@ const validateLiveExecutionPreflight = async (guild, executionPlanResult) => {
   const categoryNames = steps.filter((step) => step.action === 'create_category').map((step) => step.payload?.name);
   const channelNames = steps.filter((step) => step.action === 'create_channel').map((step) => step.payload?.name);
   const existingRoles = new Set(Array.from(guild.roles.cache.values()).map((role) => normalizeName(role?.name)).filter(Boolean));
-  const existingCategories = new Set(Array.from(guild.channels.cache.values())
+  const remainingChannels = Array.from(guild.channels.cache.values())
+    .filter((channel) => channel && !ignoredChannelIds.has(channel.id));
+  const existingCategories = new Set(remainingChannels
     .filter((channel) => channel?.type === ChannelType.GuildCategory)
     .map((channel) => normalizeName(channel?.name))
     .filter(Boolean));
-  const existingChannels = new Set(Array.from(guild.channels.cache.values())
+  const existingChannels = new Set(remainingChannels
     .filter((channel) => channel?.type !== ChannelType.GuildCategory)
     .map((channel) => normalizeName(channel?.name))
     .filter(Boolean));
@@ -93,6 +132,35 @@ const validateLiveExecutionPreflight = async (guild, executionPlanResult) => {
 
   if (!steps.length) {
     errors.push('The execution plan contains no actions.');
+  }
+
+  const botMember = guild.members?.me || null;
+  const ungrantable = findUngrantablePermissions(botMember, steps);
+
+  if (ungrantable.length) {
+    errors.push(`The bot cannot grant permissions it does not have: ${ungrantable.join(', ')}. Give the bot these permissions (or Administrator) and retry.`);
+  }
+
+  if (guild.roles.cache.size + roleNames.length > DISCORD_MAX_ROLES) {
+    errors.push(`The server would exceed Discord's limit of ${DISCORD_MAX_ROLES} roles.`);
+  }
+
+  if (remainingChannels.length + categoryNames.length + channelNames.length > DISCORD_MAX_CHANNELS) {
+    errors.push(`The server would exceed Discord's limit of ${DISCORD_MAX_CHANNELS} channels.`);
+  }
+
+  const communityOnlyCount = steps
+    .filter((step) => step.action === 'create_channel' && communityOnlyChannelTypes.has(step.payload?.type))
+    .length;
+
+  if (communityOnlyCount && !isCommunityGuild(guild)) {
+    warnings.push(`${communityOnlyCount} announcement/forum channel(s) will be created as text channels because Community is not enabled on this server.`);
+  }
+
+  const settingsStep = steps.find((step) => step.action === 'apply_server_settings');
+
+  if (settingsStep && botMember?.permissions && !botMember.permissions.has(PermissionsBitField.Flags.ManageGuild)) {
+    warnings.push('The bot lacks Manage Server: server settings (verification level, system channel...) will fail.');
   }
 
   return {
@@ -130,6 +198,33 @@ const buildPermissionOverwriteOptions = (allowValue, denyValue) => {
   return options;
 };
 
+/**
+ * Converts resolved plan overwrites into the array accepted by
+ * guild.channels.create({ permissionOverwrites }).
+ */
+const toCreateOverwrites = (guild, resolvedOverwrites = []) => {
+  const overwrites = [];
+  const unresolved = [];
+
+  resolvedOverwrites.forEach((overwrite) => {
+    const id = overwrite.roleRef === '@everyone' ? guild.roles.everyone.id : overwrite.roleId;
+
+    if (!id) {
+      unresolved.push(overwrite.roleRef);
+      return;
+    }
+
+    overwrites.push({
+      id,
+      type: OverwriteType.Role,
+      allow: new PermissionsBitField(asBigInt(overwrite.allow)),
+      deny: new PermissionsBitField(asBigInt(overwrite.deny)),
+    });
+  });
+
+  return { overwrites, unresolved };
+};
+
 const createLiveDiscordExecutionAdapter = (guild) => ({
   async createRole({ templateRef, payload }) {
     try {
@@ -156,12 +251,22 @@ const createLiveDiscordExecutionAdapter = (guild) => ({
     }
   },
 
-  async createCategory({ templateRef, payload }) {
+  async createCategory({ templateRef, payload, resolvedOverwrites = [] }) {
     try {
+      const { overwrites, unresolved } = toCreateOverwrites(guild, resolvedOverwrites);
+
+      if (unresolved.length) {
+        return {
+          ok: false,
+          error: `Category "${templateRef}" references unresolved roles: ${unresolved.join(', ')}.`,
+        };
+      }
+
       const createdCategory = await guild.channels.create({
         name: payload.name,
         type: ChannelType.GuildCategory,
         position: payload.position,
+        permissionOverwrites: overwrites,
         reason: `Template creation: category ${templateRef}`,
       });
 
@@ -179,13 +284,39 @@ const createLiveDiscordExecutionAdapter = (guild) => ({
     }
   },
 
-  async createChannel({ templateRef, payload, resolvedParentId }) {
+  async createChannel({
+    templateRef,
+    payload,
+    resolvedParentId,
+    resolvedOverwrites = [],
+  }) {
     try {
+      const warnings = [];
+      const { overwrites, unresolved } = toCreateOverwrites(guild, resolvedOverwrites);
+
+      if (unresolved.length) {
+        return {
+          ok: false,
+          error: `Channel "${templateRef}" references unresolved roles: ${unresolved.join(', ')}.`,
+        };
+      }
+
+      let type = payload.type;
+
+      if (communityOnlyChannelTypes.has(type) && !isCommunityGuild(guild)) {
+        warnings.push(`Channel "${templateRef}" was created as a text channel because announcement/forum channels require a Community server.`);
+        type = ChannelType.GuildText;
+      }
+
       const createdChannel = await guild.channels.create({
         name: payload.name,
-        type: payload.type,
-        topic: payload.topic,
+        type,
+        topic: type === ChannelType.GuildVoice ? undefined : payload.topic,
+        nsfw: payload.nsfw,
+        rateLimitPerUser: type === ChannelType.GuildVoice ? undefined : payload.rateLimitPerUser,
+        userLimit: type === ChannelType.GuildVoice ? payload.userLimit : undefined,
         parent: resolvedParentId || undefined,
+        permissionOverwrites: overwrites,
         reason: `Template creation: channel ${templateRef}`,
       });
 
@@ -194,6 +325,7 @@ const createLiveDiscordExecutionAdapter = (guild) => ({
         action: 'createChannel',
         templateRef,
         runtimeId: createdChannel.id,
+        warnings,
       };
     } catch (error) {
       return {
@@ -284,9 +416,76 @@ const createLiveDiscordExecutionAdapter = (guild) => ({
       };
     }
   },
+
+  async applyServerSettings({ payload, resolvedChannelIds = {} }) {
+    try {
+      const { options, skipped } = toGuildEditOptions(payload, resolvedChannelIds, {
+        isCommunity: isCommunityGuild(guild),
+      });
+
+      if (!Object.keys(options).length) {
+        return {
+          ok: true,
+          action: 'applyServerSettings',
+          runtimeId: guild.id,
+          warnings: skipped,
+        };
+      }
+
+      await guild.edit({
+        ...options,
+        reason: 'Template creation: server settings',
+      });
+
+      return {
+        ok: true,
+        action: 'applyServerSettings',
+        runtimeId: guild.id,
+        warnings: skipped,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        error: formatDiscordApiError('Server settings update', error),
+      };
+    }
+  },
+
+  async deleteResource({ kind, id, templateRef }) {
+    try {
+      if (kind === 'role') {
+        const role = guild.roles.cache.get(id) || await guild.roles.fetch(id).catch(() => null);
+
+        if (role) {
+          await role.delete(`Template rollback: role ${templateRef || id}`);
+        }
+
+        return { ok: true };
+      }
+
+      if (kind === 'channel' || kind === 'category') {
+        const channel = guild.channels.cache.get(id) || await guild.channels.fetch(id).catch(() => null);
+
+        if (channel) {
+          await channel.delete(`Template rollback: ${kind} ${templateRef || id}`);
+        }
+
+        return { ok: true };
+      }
+
+      return { ok: false, error: `Unsupported resource kind "${kind}".` };
+    } catch (error) {
+      return {
+        ok: false,
+        error: formatDiscordApiError(`Rollback of ${kind} "${templateRef || id}"`, error),
+      };
+    }
+  },
 });
 
 module.exports = {
+  findUngrantablePermissions,
+  toCreateOverwrites,
   buildPermissionOverwriteOptions,
   createLiveDiscordExecutionAdapter,
   validateLiveExecutionPreflight,

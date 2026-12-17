@@ -1,7 +1,11 @@
 const { normalizeTemplate } = require('../templateNormalizer');
 const { repairTemplate } = require('../templateRepairService');
 const { validateTemplate } = require('../discordTemplateService');
-const { supportedPermissions, supportedChannelTypes } = require('../discordTemplateMapper');
+const {
+  supportedPermissions,
+  supportedChannelTypes,
+  normalizePermissionName: normalizeMappedPermissionName,
+} = require('../discordTemplateMapper');
 
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
@@ -31,9 +35,7 @@ const MAX_EMBED_TITLE_LENGTH = 256;
 const MAX_EMBED_DESCRIPTION_LENGTH = 4000;
 const MAX_NOTE_TEXT_LENGTH = 1000;
 
-const normalizePermissionName = (permission) => toCleanString(permission)
-  .toLowerCase()
-  .replace(/\s+/g, '_');
+const normalizePermissionName = (permission) => normalizeMappedPermissionName(toCleanString(permission));
 
 const filterSupportedPermissions = (permissions, warnings, pathLabel) => {
   const supported = new Set(supportedPermissions);

@@ -83,7 +83,7 @@ const validatePermissionOverwrite = (overwrite, pathLabel, errors, warnings, rol
 
   if (!isNonEmptyString(overwrite.target)) {
     errors.push(`${pathLabel}.target must be a non-empty string.`);
-  } else if (overwrite.target !== '@everyone' && !roleIds.has(overwrite.target.trim())) {
+  } else if (overwrite.target !== '@everyone' && !roleIds.has(overwrite.target.trim().toLowerCase())) {
     warnings.push(`${pathLabel}.target references missing role "${overwrite.target.trim()}".`);
   }
 
@@ -133,7 +133,7 @@ const validateRole = (role, index, errors) => {
   return internalId;
 };
 
-const validateCategory = (category, index, errors) => {
+const validateCategory = (category, index, errors, warnings = [], roleIds = new Set()) => {
   const pathLabel = formatPath('categories', index);
 
   if (!isPlainObject(category)) {
@@ -153,6 +153,22 @@ const validateCategory = (category, index, errors) => {
 
   if (category.position !== undefined && !Number.isInteger(category.position)) {
     errors.push(`${pathLabel}.position must be an integer when provided.`);
+  }
+
+  if (category.permissions !== undefined) {
+    if (!Array.isArray(category.permissions)) {
+      errors.push(`${pathLabel}.permissions must be an array when provided.`);
+    } else {
+      category.permissions.forEach((overwrite, overwriteIndex) => {
+        validatePermissionOverwrite(
+          overwrite,
+          `${pathLabel}.permissions[${overwriteIndex}]`,
+          errors,
+          warnings,
+          roleIds,
+        );
+      });
+    }
   }
 
   return internalId;
@@ -329,7 +345,7 @@ const validateTemplate = (template) => {
 
   if (Array.isArray(template.categories)) {
     template.categories.forEach((category, index) => {
-      const internalId = validateCategory(category, index, errors);
+      const internalId = validateCategory(category, index, errors, warnings, roleIds);
 
       if (internalId) {
         const normalized = internalId.toLowerCase();
