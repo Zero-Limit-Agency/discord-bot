@@ -7,7 +7,11 @@ const logger = require('../utils/logger');
 const { createSocialPostEmbed, createSocialPostMessage } = require('../embeds/socialPostEmbed');
 
 const parser = new Parser();
-const dataDirectoryPath = path.join(process.cwd(), '.data');
+const { findChannelBinding } = require('./guildSetupStore');
+
+const dataDirectoryPath = config.dataDir;
+const getSocialsChannelId = () => config.socialsChannelId || findChannelBinding('socialsChannelId');
+let missingChannelLogged = false;
 const storeFilePath = path.join(dataDirectoryPath, 'social-posts.json');
 const MAX_STORED_IDS = 500;
 const FEED_BOOTSTRAP_LIMIT = 10;
@@ -268,22 +272,29 @@ const processFeed = async (feed, channel, store, isFirstRun) => {
 };
 
 const runSocialCheck = async (client, isFirstRun = false) => {
-  if (!config.socialsChannelId) {
-    logger.warn('Skipping social watcher because SOCIALS_CHANNEL_ID is missing');
+  const socialsChannelId = getSocialsChannelId();
+
+  if (!socialsChannelId) {
+    if (!missingChannelLogged) {
+      logger.warn('Skipping social watcher because no socials channel is configured yet');
+      missingChannelLogged = true;
+    }
     return;
   }
+
+  missingChannelLogged = false;
 
   if (!config.socialFeeds.length) {
     logger.warn('Skipping social watcher because SOCIAL_FEEDS_JSON is empty');
     return;
   }
 
-  const channel = await client.channels.fetch(config.socialsChannelId).catch(() => null);
+  const channel = await client.channels.fetch(socialsChannelId).catch(() => null);
   const botMember = channel && channel.guild ? channel.guild.members.me : null;
 
   if (!canPostInChannel(channel, botMember)) {
     logger.warn('Social watcher cannot access the socials channel', {
-      channelId: config.socialsChannelId,
+      channelId: socialsChannelId,
     });
     return;
   }
@@ -297,11 +308,6 @@ const runSocialCheck = async (client, isFirstRun = false) => {
 };
 
 const startSocialWatcher = async (client) => {
-  if (!config.socialsChannelId) {
-    logger.warn('Social watcher disabled because SOCIALS_CHANNEL_ID is missing');
-    return;
-  }
-
   if (!config.socialFeeds.length) {
     logger.warn('Social watcher disabled because SOCIAL_FEEDS_JSON is empty');
     return;
@@ -316,7 +322,7 @@ const startSocialWatcher = async (client) => {
   }, config.socialCheckIntervalMs);
 
   logger.info('Social watcher started', {
-    channelId: config.socialsChannelId,
+    channelId: getSocialsChannelId() || 'not configured yet',
     feedCount: config.socialFeeds.length,
     intervalMs: config.socialCheckIntervalMs,
   });

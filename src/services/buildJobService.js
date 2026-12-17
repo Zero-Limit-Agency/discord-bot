@@ -1,7 +1,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const defaultJobsDirectoryPath = path.join(process.cwd(), '.data', 'build-jobs');
+const config = require('../config');
+
+const defaultJobsDirectoryPath = path.join(config.dataDir, 'build-jobs');
 const terminalStatuses = new Set(['completed', 'failed']);
 const allowedStatuses = new Set(['queued', 'running', 'completed', 'failed']);
 

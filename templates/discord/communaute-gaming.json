@@ -1,0 +1,134 @@
+{
+  "name": "Communauté Gaming",
+  "description": "Communauté de joueurs : accueil, discussions par thème, vocaux de jeu, événements et modération.",
+  "roles": [
+    {
+      "id": "admin",
+      "name": "Admin",
+      "color": "#7A1632",
+      "hoist": true,
+      "mentionable": false,
+      "permissions": ["view_channel", "manage_guild", "manage_roles", "manage_channels", "manage_events", "view_audit_log", "kick_members", "ban_members", "moderate_members", "manage_nicknames", "manage_messages", "manage_threads", "mention_everyone", "move_members", "mute_members", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"]
+    },
+    {
+      "id": "modo",
+      "name": "Modérateur",
+      "color": "#A63A58",
+      "hoist": true,
+      "mentionable": true,
+      "permissions": ["view_channel", "moderate_members", "kick_members", "manage_messages", "manage_threads", "manage_nicknames", "move_members", "mute_members", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"]
+    },
+    {
+      "id": "animateur",
+      "name": "Animateur",
+      "color": "#C2185B",
+      "hoist": true,
+      "mentionable": true,
+      "permissions": ["view_channel", "manage_events", "create_events", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions", "mention_everyone"]
+    },
+    {
+      "id": "vip",
+      "name": "VIP",
+      "color": "#D4AF37",
+      "hoist": true,
+      "mentionable": false,
+      "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions", "use_external_emojis", "use_application_commands"]
+    },
+    {
+      "id": "joueur",
+      "name": "Joueur",
+      "color": "#8C8C8C",
+      "hoist": false,
+      "mentionable": false,
+      "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions", "use_application_commands", "create_public_threads", "send_messages_in_threads"]
+    }
+  ],
+  "categories": [
+    {
+      "id": "infos",
+      "name": "╭・INFOS",
+      "permissions": [
+        { "target": "@everyone", "allow": ["view_channel", "read_message_history"], "deny": ["send_messages", "create_public_threads"] },
+        { "target": "modo", "allow": ["send_messages"] }
+      ]
+    },
+    { "id": "general", "name": "╭・GÉNÉRAL" },
+    { "id": "jeux", "name": "╭・JEUX" },
+    { "id": "vocaux", "name": "╭・VOCAUX" },
+    {
+      "id": "vip-zone",
+      "name": "╭・ZONE VIP",
+      "permissions": [
+        { "target": "@everyone", "deny": ["view_channel"] },
+        { "target": "vip", "allow": ["view_channel", "connect", "speak", "stream"] },
+        { "target": "modo", "allow": ["view_channel", "connect", "speak"] }
+      ]
+    },
+    {
+      "id": "staff",
+      "name": "╭・STAFF",
+      "permissions": [
+        { "target": "@everyone", "deny": ["view_channel"] },
+        { "target": "modo", "allow": ["view_channel", "send_messages", "read_message_history", "connect", "speak"] },
+        { "target": "animateur", "allow": ["view_channel", "send_messages", "read_message_history", "connect", "speak"] }
+      ]
+    }
+  ],
+  "channels": [
+    { "id": "bienvenue", "name": "👋・bienvenue", "type": "text", "categoryId": "infos", "topic": "Bienvenue dans la communauté !" },
+    { "id": "regles", "name": "📜・règles", "type": "text", "categoryId": "infos", "topic": "À lire avant de jouer avec nous." },
+    { "id": "annonces", "name": "📢・annonces", "type": "announcement", "categoryId": "infos", "topic": "Nouveautés et annonces." },
+    { "id": "evenements", "name": "🎉・événements", "type": "text", "categoryId": "infos", "topic": "Tournois, soirées et événements à venir.", "permissions": [{ "target": "animateur", "allow": ["send_messages"] }] },
+
+    { "id": "discussion", "name": "💬・discussion", "type": "text", "categoryId": "general", "topic": "On parle de tout ici.", "slowmode": 2 },
+    { "id": "clips", "name": "🎬・clips", "type": "text", "categoryId": "general", "topic": "Vos meilleurs moments en jeu." },
+    { "id": "recherche-team", "name": "🤝・recherche-de-team", "type": "text", "categoryId": "general", "topic": "Trouvez des coéquipiers.", "slowmode": 30 },
+    { "id": "memes", "name": "😂・memes", "type": "text", "categoryId": "general", "topic": "Humour et memes." },
+
+    { "id": "fps", "name": "🔫・fps", "type": "text", "categoryId": "jeux", "topic": "Valorant, CS2, Apex..." },
+    { "id": "moba", "name": "🗡️・moba", "type": "text", "categoryId": "jeux", "topic": "League of Legends, Dota..." },
+    { "id": "autres-jeux", "name": "🎮・autres-jeux", "type": "text", "categoryId": "jeux", "topic": "Tous les autres jeux." },
+
+    { "id": "vocal-1", "name": "🎮 Partie 1", "type": "voice", "categoryId": "vocaux" },
+    { "id": "vocal-2", "name": "🎮 Partie 2", "type": "voice", "categoryId": "vocaux" },
+    { "id": "vocal-duo", "name": "👥 Duo", "type": "voice", "categoryId": "vocaux", "userLimit": 2 },
+    { "id": "vocal-squad", "name": "👥 Squad", "type": "voice", "categoryId": "vocaux", "userLimit": 5 },
+    { "id": "afk", "name": "💤 AFK", "type": "voice", "categoryId": "vocaux" },
+
+    { "id": "vip-lounge", "name": "💎 Lounge VIP", "type": "voice", "categoryId": "vip-zone" },
+
+    { "id": "staff-chat", "name": "🛡️・staff", "type": "text", "categoryId": "staff", "topic": "Coordination de l'équipe." },
+    { "id": "logs", "name": "📋・logs", "type": "text", "categoryId": "staff", "topic": "Journal de modération." },
+    { "id": "staff-vocal", "name": "🔒 Réunion staff", "type": "voice", "categoryId": "staff" }
+  ],
+  "welcomeEmbeds": [
+    {
+      "channelId": "bienvenue",
+      "title": "Bienvenue dans la communauté",
+      "description": "Lis les règles, présente-toi dans la discussion et rejoins un vocal pour jouer avec nous.",
+      "color": "#7A1632"
+    },
+    {
+      "channelId": "regles",
+      "title": "Règles",
+      "description": "1. Respect et fair-play, en jeu comme sur le serveur.\n2. Pas de triche, pas de spam, pas de pub.\n3. Les salons ont chacun leur sujet.\n4. Le staff a le dernier mot.",
+      "color": "#7A1632"
+    }
+  ],
+  "onboardingChannelId": "bienvenue",
+  "settings": {
+    "verificationLevel": "low",
+    "explicitContentFilter": "all_members",
+    "defaultNotifications": "only_mentions",
+    "systemChannelId": "bienvenue",
+    "afkChannelId": "afk",
+    "afkTimeout": 900,
+    "rulesChannelId": "regles",
+    "publicUpdatesChannelId": "logs"
+  },
+  "bindings": {
+    "welcomeChannelId": "bienvenue",
+    "logsChannelId": "logs",
+    "staffRoleIds": ["admin", "modo"]
+  }
+}

@@ -1,0 +1,161 @@
+{
+  "name": "Agence Zero Limit",
+  "description": "Serveur premium d'agence : accueil soigné, vitrine des services, espace clients privé, équipe interne et modération prête à l'emploi.",
+  "roles": [
+    {
+      "id": "fondateur",
+      "name": "Fondateur",
+      "color": "#7A1632",
+      "hoist": true,
+      "mentionable": false,
+      "permissions": ["view_channel", "manage_guild", "manage_roles", "manage_channels", "view_audit_log", "kick_members", "ban_members", "moderate_members", "manage_nicknames", "manage_messages", "manage_threads", "mention_everyone", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"]
+    },
+    {
+      "id": "equipe",
+      "name": "Équipe ZLA",
+      "color": "#A63A58",
+      "hoist": true,
+      "mentionable": true,
+      "permissions": ["view_channel", "view_audit_log", "moderate_members", "kick_members", "manage_nicknames", "manage_messages", "manage_threads", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions", "mention_everyone"]
+    },
+    {
+      "id": "moderation",
+      "name": "Modération",
+      "color": "#C2185B",
+      "hoist": true,
+      "mentionable": true,
+      "permissions": ["view_channel", "moderate_members", "kick_members", "manage_messages", "manage_threads", "manage_nicknames", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"]
+    },
+    {
+      "id": "client",
+      "name": "Client",
+      "color": "#D4AF37",
+      "hoist": true,
+      "mentionable": false,
+      "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions", "use_application_commands"]
+    },
+    {
+      "id": "createur",
+      "name": "Créateur",
+      "color": "#E0E0E0",
+      "hoist": true,
+      "mentionable": false,
+      "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions", "use_application_commands"]
+    },
+    {
+      "id": "membre",
+      "name": "Membre",
+      "color": "#8C8C8C",
+      "hoist": false,
+      "mentionable": false,
+      "permissions": ["view_channel", "send_messages", "read_message_history", "add_reactions", "use_application_commands"]
+    }
+  ],
+  "categories": [
+    {
+      "id": "bienvenue",
+      "name": "╭・BIENVENUE",
+      "permissions": [
+        { "target": "@everyone", "allow": ["view_channel", "read_message_history"], "deny": ["send_messages", "create_public_threads", "create_private_threads"] },
+        { "target": "equipe", "allow": ["send_messages"] }
+      ]
+    },
+    { "id": "communaute", "name": "╭・COMMUNAUTÉ" },
+    {
+      "id": "services",
+      "name": "╭・SERVICES",
+      "permissions": [
+        { "target": "@everyone", "allow": ["view_channel", "read_message_history"], "deny": ["send_messages"] },
+        { "target": "equipe", "allow": ["send_messages"] }
+      ]
+    },
+    {
+      "id": "espace-clients",
+      "name": "╭・ESPACE CLIENTS",
+      "permissions": [
+        { "target": "@everyone", "deny": ["view_channel"] },
+        { "target": "client", "allow": ["view_channel", "send_messages", "read_message_history", "connect", "speak", "stream"] },
+        { "target": "equipe", "allow": ["view_channel", "send_messages", "read_message_history", "connect", "speak", "stream"] }
+      ]
+    },
+    {
+      "id": "equipe-interne",
+      "name": "╭・ÉQUIPE",
+      "permissions": [
+        { "target": "@everyone", "deny": ["view_channel"] },
+        { "target": "equipe", "allow": ["view_channel", "send_messages", "read_message_history", "connect", "speak", "stream"] },
+        { "target": "moderation", "allow": ["view_channel", "send_messages", "read_message_history", "connect", "speak"] }
+      ]
+    },
+    { "id": "support", "name": "╭・SUPPORT" }
+  ],
+  "channels": [
+    { "id": "accueil", "name": "👋・accueil", "type": "text", "categoryId": "bienvenue", "topic": "Bienvenue chez Zero Limit Agency." },
+    { "id": "regles", "name": "📜・règles", "type": "text", "categoryId": "bienvenue", "topic": "Les règles du serveur. Les lire, c'est les accepter." },
+    { "id": "annonces", "name": "📢・annonces", "type": "announcement", "categoryId": "bienvenue", "topic": "Annonces officielles de l'agence." },
+    { "id": "reseaux", "name": "🌐・réseaux", "type": "text", "categoryId": "bienvenue", "topic": "Nos dernières publications, postées automatiquement." },
+    { "id": "statut-site", "name": "🟢・site-online", "type": "text", "categoryId": "bienvenue", "topic": "Statut du site, mis à jour automatiquement." },
+
+    { "id": "discussion", "name": "💬・discussion", "type": "text", "categoryId": "communaute", "topic": "Le salon principal de la communauté.", "slowmode": 3 },
+    { "id": "medias", "name": "📸・médias", "type": "text", "categoryId": "communaute", "topic": "Vos créations, captures et inspirations." },
+    { "id": "suggestions", "name": "💡・suggestions", "type": "text", "categoryId": "communaute", "topic": "Proposez vos idées pour l'agence et le serveur.", "slowmode": 30 },
+    { "id": "vocal-communaute", "name": "🔊 Salon vocal", "type": "voice", "categoryId": "communaute" },
+
+    { "id": "offres", "name": "💎・nos-offres", "type": "text", "categoryId": "services", "topic": "Ce que l'agence peut faire pour vous." },
+    { "id": "portfolio", "name": "🏆・portfolio", "type": "text", "categoryId": "services", "topic": "Nos réalisations." },
+    { "id": "devis", "name": "📝・demande-de-devis", "type": "text", "categoryId": "services", "topic": "Expliquez votre projet, l'équipe revient vers vous.", "permissions": [{ "target": "@everyone", "allow": ["send_messages"] }], "slowmode": 60 },
+
+    { "id": "salon-clients", "name": "🤝・salon-clients", "type": "text", "categoryId": "espace-clients", "topic": "Espace privé réservé à nos clients." },
+    { "id": "suivi-projets", "name": "📂・suivi-projets", "type": "text", "categoryId": "espace-clients", "topic": "Points d'avancement et livrables." },
+    { "id": "vocal-clients", "name": "🎙️ Réunion client", "type": "voice", "categoryId": "espace-clients", "userLimit": 10 },
+
+    { "id": "staff-chat", "name": "🛡️・équipe", "type": "text", "categoryId": "equipe-interne", "topic": "Coordination interne." },
+    { "id": "staff-logs", "name": "📋・logs", "type": "text", "categoryId": "equipe-interne", "topic": "Journal de modération et du bot.", "permissions": [{ "target": "moderation", "deny": ["send_messages"] }] },
+    { "id": "vocal-staff", "name": "🔒 Vocal équipe", "type": "voice", "categoryId": "equipe-interne" },
+
+    { "id": "aide", "name": "❓・aide", "type": "text", "categoryId": "support", "topic": "Une question ? L'équipe vous répond ici." },
+    { "id": "signalements", "name": "🚨・signalements", "type": "text", "categoryId": "support", "topic": "Signalez un problème ou un comportement." }
+  ],
+  "welcomeEmbeds": [
+    {
+      "channelId": "accueil",
+      "title": "Bienvenue chez Zero Limit Agency",
+      "description": "Ravi de te voir ici. Commence par lire les règles, présente-toi dans la discussion et découvre ce que l'agence peut faire pour toi.",
+      "color": "#7A1632",
+      "fields": [
+        { "name": "1. Les règles", "value": "Passe par le salon règles avant tout.", "inline": true },
+        { "name": "2. La communauté", "value": "Rejoins la discussion et partage tes créations.", "inline": true },
+        { "name": "3. Un projet ?", "value": "Décris-le dans demande-de-devis.", "inline": true }
+      ]
+    },
+    {
+      "channelId": "regles",
+      "title": "Règles du serveur",
+      "description": "1. Respect de chacun, aucune forme de harcèlement.\n2. Pas de spam ni de publicité non sollicitée.\n3. Contenus légaux et adaptés à tous.\n4. Les décisions de l'équipe sont à respecter.\n5. Les conditions de Discord s'appliquent.",
+      "color": "#7A1632"
+    },
+    {
+      "channelId": "offres",
+      "title": "Nos services",
+      "description": "Création de contenu, gestion de communauté, identité visuelle et accompagnement sur mesure. Demande un devis pour en parler.",
+      "color": "#7A1632"
+    }
+  ],
+  "onboardingChannelId": "accueil",
+  "settings": {
+    "verificationLevel": "medium",
+    "explicitContentFilter": "all_members",
+    "defaultNotifications": "only_mentions",
+    "systemChannelId": "accueil",
+    "rulesChannelId": "regles",
+    "publicUpdatesChannelId": "staff-logs",
+    "preferredLocale": "fr"
+  },
+  "bindings": {
+    "welcomeChannelId": "accueil",
+    "statusChannelId": "statut-site",
+    "socialsChannelId": "reseaux",
+    "logsChannelId": "staff-logs",
+    "staffRoleIds": ["fondateur", "equipe", "moderation"]
+  }
+}

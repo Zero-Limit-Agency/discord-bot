@@ -1,0 +1,118 @@
+{
+  "name": "Créateur de contenu",
+  "description": "Serveur de créateur : annonces de vidéos et lives, espace abonnés, coulisses pour les soutiens et équipe de modération.",
+  "roles": [
+    {
+      "id": "createur",
+      "name": "Créateur",
+      "color": "#7A1632",
+      "hoist": true,
+      "mentionable": false,
+      "permissions": ["view_channel", "manage_guild", "manage_roles", "manage_channels", "manage_events", "view_audit_log", "kick_members", "ban_members", "moderate_members", "manage_messages", "manage_threads", "mention_everyone", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"]
+    },
+    {
+      "id": "modo",
+      "name": "Modo",
+      "color": "#A63A58",
+      "hoist": true,
+      "mentionable": true,
+      "permissions": ["view_channel", "moderate_members", "kick_members", "manage_messages", "manage_threads", "manage_nicknames", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"]
+    },
+    {
+      "id": "soutien",
+      "name": "Soutien",
+      "color": "#D4AF37",
+      "hoist": true,
+      "mentionable": false,
+      "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions", "use_external_emojis"]
+    },
+    {
+      "id": "abonne",
+      "name": "Abonné",
+      "color": "#8C8C8C",
+      "hoist": false,
+      "mentionable": false,
+      "permissions": ["view_channel", "send_messages", "read_message_history", "add_reactions", "use_application_commands"]
+    },
+    {
+      "id": "notif-lives",
+      "name": "Notifs lives",
+      "color": "#E0E0E0",
+      "hoist": false,
+      "mentionable": true,
+      "permissions": []
+    }
+  ],
+  "categories": [
+    {
+      "id": "accueil",
+      "name": "╭・ACCUEIL",
+      "permissions": [
+        { "target": "@everyone", "allow": ["view_channel", "read_message_history", "add_reactions"], "deny": ["send_messages", "create_public_threads"] }
+      ]
+    },
+    { "id": "communaute", "name": "╭・COMMUNAUTÉ" },
+    {
+      "id": "coulisses",
+      "name": "╭・COULISSES",
+      "permissions": [
+        { "target": "@everyone", "deny": ["view_channel"] },
+        { "target": "soutien", "allow": ["view_channel", "send_messages", "read_message_history", "connect", "speak"] },
+        { "target": "modo", "allow": ["view_channel", "send_messages", "read_message_history", "connect", "speak"] }
+      ]
+    },
+    {
+      "id": "moderation",
+      "name": "╭・MODÉRATION",
+      "permissions": [
+        { "target": "@everyone", "deny": ["view_channel"] },
+        { "target": "modo", "allow": ["view_channel", "send_messages", "read_message_history", "connect", "speak"] }
+      ]
+    }
+  ],
+  "channels": [
+    { "id": "bienvenue", "name": "👋・bienvenue", "type": "text", "categoryId": "accueil", "topic": "Bienvenue dans la communauté !" },
+    { "id": "regles", "name": "📜・règles", "type": "text", "categoryId": "accueil", "topic": "Les règles du serveur." },
+    { "id": "nouvelles-videos", "name": "🎬・nouvelles-vidéos", "type": "announcement", "categoryId": "accueil", "topic": "Chaque nouvelle vidéo, dès sa sortie." },
+    { "id": "lives", "name": "🔴・lives", "type": "text", "categoryId": "accueil", "topic": "Annonces des lives." },
+    { "id": "reseaux", "name": "🌐・réseaux", "type": "text", "categoryId": "accueil", "topic": "Les dernières publications sur les réseaux." },
+
+    { "id": "discussion", "name": "💬・discussion", "type": "text", "categoryId": "communaute", "topic": "Discutez entre abonnés.", "slowmode": 3 },
+    { "id": "idees-videos", "name": "💡・idées-de-vidéos", "type": "text", "categoryId": "communaute", "topic": "Proposez des idées de contenu.", "slowmode": 60 },
+    { "id": "fan-art", "name": "🎨・fan-art", "type": "text", "categoryId": "communaute", "topic": "Vos créations." },
+    { "id": "vocal", "name": "🔊 Vocal", "type": "voice", "categoryId": "communaute" },
+
+    { "id": "coulisses-chat", "name": "🎟️・coulisses", "type": "text", "categoryId": "coulisses", "topic": "Avant-premières et coulisses pour les soutiens." },
+    { "id": "coulisses-vocal", "name": "🎙️ Vocal soutiens", "type": "voice", "categoryId": "coulisses" },
+
+    { "id": "modo-chat", "name": "🛡️・modération", "type": "text", "categoryId": "moderation", "topic": "Coordination de la modération." },
+    { "id": "logs", "name": "📋・logs", "type": "text", "categoryId": "moderation", "topic": "Journal de modération." }
+  ],
+  "welcomeEmbeds": [
+    {
+      "channelId": "bienvenue",
+      "title": "Bienvenue !",
+      "description": "Merci de rejoindre la communauté. Lis les règles, active les notifications des lives et viens discuter.",
+      "color": "#7A1632"
+    },
+    {
+      "channelId": "regles",
+      "title": "Règles",
+      "description": "1. Bienveillance avant tout.\n2. Pas de spam ni d'auto-promo.\n3. Pas de spoilers sans balise.\n4. Les modos ont le dernier mot.",
+      "color": "#7A1632"
+    }
+  ],
+  "onboardingChannelId": "bienvenue",
+  "settings": {
+    "verificationLevel": "low",
+    "explicitContentFilter": "all_members",
+    "defaultNotifications": "only_mentions",
+    "systemChannelId": "bienvenue"
+  },
+  "bindings": {
+    "welcomeChannelId": "bienvenue",
+    "socialsChannelId": "reseaux",
+    "logsChannelId": "logs",
+    "staffRoleIds": ["createur", "modo"]
+  }
+}

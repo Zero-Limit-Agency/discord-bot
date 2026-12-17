@@ -1,0 +1,310 @@
+const {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ComponentType,
+  MessageFlags,
+  PermissionFlagsBits,
+  SlashCommandBuilder,
+} = require('discord.js');
+const config = require('../config');
+const logger = require('../utils/logger');
+const { isStaffMember } = require('../utils/permissions');
+const { formatFailureMessage } = require('../utils/templateDiagnostics');
+const { listTemplates, loadTemplate } = require('../services/discordTemplateService');
+const { readGuildSetup } = require('../services/guildSetupStore');
+const { prepareServerSetup, runServerSetup, summarizePlan } = require('../services/serverSetupService');
+const {
+  createGuildSetupStatusEmbed,
+  createProgressEmbed,
+  createServerPreviewEmbed,
+  createServerResultEmbed,
+  createTemplateCatalogEmbed,
+} = require('../embeds/serverSetupEmbeds');
+
+const CONFIRM_TIMEOUT_MS = 120000;
+const PROGRESS_THROTTLE_MS = 1500;
+
+const templateOption = (option) => option
+  .setName('template')
+  .setDescription('Modèle à utiliser (ex : esport-team).')
+  .setRequired(true)
+  .setAutocomplete(true);
+
+const ephemeral = { flags: MessageFlags.Ephemeral };
+
+const canManageServer = (member) => Boolean(member?.permissions?.has(PermissionFlagsBits.ManageGuild));
+
+const describeTemplate = (entry) => {
+  const loaded = loadTemplate(entry.slug);
+
+  if (!loaded.ok) {
+    return { ...entry, summary: '⚠️ Modèle invalide' };
+  }
+
+  const { template } = loaded;
+  return {
+    ...entry,
+    summary: `${template.name} — ${template.roles.length} rôles · ${template.categories.length} catégories · ${template.channels.length} salons`,
+  };
+};
+
+const handleTemplates = async (interaction) => {
+  const entries = listTemplates().map(describeTemplate);
+  await interaction.reply({ embeds: [createTemplateCatalogEmbed(entries)], ...ephemeral });
+};
+
+const handleStatus = async (interaction) => {
+  await interaction.reply({ embeds: [createGuildSetupStatusEmbed(readGuildSetup(interaction.guildId))], ...ephemeral });
+};
+
+const replyPreparationFailure = async (interaction, prepared) => {
+  const titles = {
+    template: 'Le modèle est invalide.',
+    'dry-run': 'La simulation a échoué.',
+    'bot-permissions': 'Le bot n\'a pas les permissions nécessaires.',
+    reset: 'Le nettoyage a été refusé par sécurité.',
+    preflight: 'Les vérifications avant création ont échoué.',
+  };
+
+  await interaction.editReply({
+    content: formatFailureMessage(titles[prepared.stage] || 'Préparation impossible.', {
+      errors: prepared.errors,
+      warnings: prepared.warnings,
+    }),
+    embeds: [],
+    components: [],
+  });
+};
+
+const handlePreview = async (interaction) => {
+  await interaction.deferReply(ephemeral);
+  const templateSlug = interaction.options.getString('template', true);
+  const prepared = await prepareServerSetup({ guild: interaction.guild, templateSlug });
+
+  if (!prepared.ok && !prepared.planResult) {
+    await replyPreparationFailure(interaction, prepared);
+    return;
+  }
+
+  const planResult = prepared.planResult;
+  const embed = createServerPreviewEmbed({
+    planResult,
+    summary: prepared.summary || summarizePlan(planResult),
+    warnings: prepared.ok ? prepared.warnings : [...(prepared.warnings || []), ...prepared.errors.map((error) => `⛔ ${error}`)],
+  });
+
+  await interaction.editReply({ embeds: [embed] });
+};
+
+const createProgressReporter = (target, templateName) => {
+  let lastUpdate = 0;
+  let pending = null;
+
+  return async (progress) => {
+    const now = Date.now();
+    const isLast = progress.done >= progress.total;
+
+    if (!isLast && now - lastUpdate < PROGRESS_THROTTLE_MS) {
+      pending = progress;
+      return;
+    }
+
+    lastUpdate = now;
+    pending = null;
+
+    try {
+      await target.editReply({ embeds: [createProgressEmbed({ templateName, progress })], components: [] });
+    } catch (error) {
+      logger.warn('Server setup progress update failed', { error: error.message, pending: Boolean(pending) });
+    }
+  };
+};
+
+const handleSetup = async (interaction) => {
+  if (!config.discordTemplateExecutionEnabled) {
+    await interaction.reply({
+      content: 'La création en direct est désactivée. Mets `DISCORD_TEMPLATE_EXECUTION_ENABLED=true` dans le .env pour l\'activer.',
+      ...ephemeral,
+    });
+    return;
+  }
+
+  if (!canManageServer(interaction.member)) {
+    await interaction.reply({
+      content: 'Il faut la permission **Gérer le serveur** pour construire un serveur.',
+      ...ephemeral,
+    });
+    return;
+  }
+
+  await interaction.deferReply(ephemeral);
+
+  const templateSlug = interaction.options.getString('template', true);
+  const reset = interaction.options.getBoolean('reset') === true;
+  const rollbackOnFailure = interaction.options.getBoolean('rollback') !== false;
+  const prepared = await prepareServerSetup({
+    guild: interaction.guild,
+    templateSlug,
+    reset,
+    keepChannelIds: [interaction.channelId],
+  });
+
+  if (!prepared.ok) {
+    await replyPreparationFailure(interaction, prepared);
+    return;
+  }
+
+  const templateName = prepared.planResult.template.name;
+  const buttons = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('server-setup:confirm')
+      .setLabel(reset ? 'Nettoyer et créer' : 'Créer le serveur')
+      .setStyle(reset ? ButtonStyle.Danger : ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId('server-setup:cancel')
+      .setLabel('Annuler')
+      .setStyle(ButtonStyle.Secondary),
+  );
+
+  const message = await interaction.editReply({
+    embeds: [createServerPreviewEmbed({
+      planResult: prepared.planResult,
+      summary: prepared.summary,
+      warnings: prepared.warnings,
+      resetPlan: prepared.resetPlan,
+      title: 'CONFIRMER LA CONSTRUCTION',
+    })],
+    components: [buttons],
+  });
+
+  let button;
+
+  try {
+    button = await message.awaitMessageComponent({
+      componentType: ComponentType.Button,
+      filter: (component) => component.user.id === interaction.user.id && component.customId.startsWith('server-setup:'),
+      time: CONFIRM_TIMEOUT_MS,
+    });
+  } catch (error) {
+    await interaction.editReply({ content: 'Temps écoulé, rien n\'a été créé.', embeds: [], components: [] });
+    return;
+  }
+
+  if (button.customId === 'server-setup:cancel') {
+    await button.update({ content: 'Construction annulée, rien n\'a été modifié.', embeds: [], components: [] });
+    return;
+  }
+
+  await button.update({
+    embeds: [createProgressEmbed({ templateName, progress: { done: 0, total: prepared.summary.totalSteps, label: 'Démarrage' } })],
+    components: [],
+  });
+
+  logger.info('Server setup started', {
+    guildId: interaction.guildId,
+    userId: interaction.user.id,
+    template: templateSlug,
+    reset,
+    rollback: rollbackOnFailure,
+  });
+
+  const result = await runServerSetup({
+    guild: interaction.guild,
+    prepared,
+    rollbackOnFailure,
+    userId: interaction.user.id,
+    onProgress: createProgressReporter(button, templateName),
+  });
+
+  if (!result.ok) {
+    await button.editReply({
+      content: formatFailureMessage('La construction n\'a pas pu démarrer.', { errors: result.errors, warnings: result.warnings }),
+      embeds: [],
+    });
+    return;
+  }
+
+  const resultEmbed = createServerResultEmbed({
+    templateName,
+    result: { ...result, kept: prepared.resetPlan?.kept || [] },
+  });
+
+  try {
+    await button.editReply({ content: '', embeds: [resultEmbed], components: [] });
+  } catch (error) {
+    // Interaction tokens expire after 15 minutes: fall back to the channel.
+    logger.warn('Server setup result could not be sent through the interaction', { error: error.message });
+    await interaction.channel?.send({ content: `<@${interaction.user.id}>`, embeds: [resultEmbed] }).catch(() => null);
+  }
+};
+
+module.exports = {
+  data: new SlashCommandBuilder()
+    .setName('server')
+    .setDescription('Construire un serveur Discord complet à partir d\'un modèle.')
+    .addSubcommand((subcommand) => subcommand
+      .setName('templates')
+      .setDescription('Lister les modèles disponibles.'))
+    .addSubcommand((subcommand) => subcommand
+      .setName('preview')
+      .setDescription('Prévisualiser un modèle et vérifier qu\'il peut être appliqué ici.')
+      .addStringOption(templateOption))
+    .addSubcommand((subcommand) => subcommand
+      .setName('setup')
+      .setDescription('Créer rôles, catégories, salons, messages et réglages à partir d\'un modèle.')
+      .addStringOption(templateOption)
+      .addBooleanOption((option) => option
+        .setName('reset')
+        .setDescription('Supprimer d\'abord les salons par défaut (serveur neuf uniquement).')
+        .setRequired(false))
+      .addBooleanOption((option) => option
+        .setName('rollback')
+        .setDescription('Tout annuler si une création échoue (par défaut : oui).')
+        .setRequired(false)))
+    .addSubcommand((subcommand) => subcommand
+      .setName('status')
+      .setDescription('Voir ce que le bot a construit et branché sur ce serveur.')),
+  async autocomplete(interaction) {
+    const focused = String(interaction.options.getFocused() || '').toLowerCase();
+    const choices = listTemplates()
+      .filter((entry) => entry.slug.includes(focused))
+      .slice(0, 25)
+      .map((entry) => ({
+        name: entry.source === 'draft' ? `${entry.slug} (brouillon)` : entry.slug,
+        value: entry.slug,
+      }));
+
+    await interaction.respond(choices);
+  },
+  async execute(interaction) {
+    if (!interaction.inGuild()) {
+      await interaction.reply({ content: 'Cette commande s\'utilise dans un serveur.', ...ephemeral });
+      return;
+    }
+
+    if (!isStaffMember(interaction.member)) {
+      await interaction.reply({ content: 'You do not have permission to use this command.', ...ephemeral });
+      return;
+    }
+
+    const subcommand = interaction.options.getSubcommand();
+
+    switch (subcommand) {
+      case 'templates':
+        await handleTemplates(interaction);
+        return;
+      case 'preview':
+        await handlePreview(interaction);
+        return;
+      case 'setup':
+        await handleSetup(interaction);
+        return;
+      case 'status':
+        await handleStatus(interaction);
+        return;
+      default:
+        await interaction.reply({ content: 'Sous-commande inconnue.', ...ephemeral });
+    }
+  },
+};

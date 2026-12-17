@@ -26,6 +26,10 @@ const safeString = (value, fallback = 'N/A') => {
 };
 
 const writeGlobalCommandCrashFile = (interaction, error) => {
+  if (process.env.NODE_ENV === 'production') {
+    return null;
+  }
+
   ensureGlobalCrashDebugDirectory();
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -50,6 +54,23 @@ const writeGlobalCommandCrashFile = (interaction, error) => {
 module.exports = {
   name: 'interactionCreate',
   async execute(interaction) {
+    if (interaction.isAutocomplete()) {
+      const autocompleteCommand = interaction.client.commands.get(interaction.commandName);
+
+      if (typeof autocompleteCommand?.autocomplete !== 'function') {
+        return;
+      }
+
+      try {
+        await autocompleteCommand.autocomplete(interaction);
+      } catch (error) {
+        logger.warn('Autocomplete failed', { command: interaction.commandName, error: error.message });
+        await interaction.respond([]).catch(() => null);
+      }
+
+      return;
+    }
+
     if (!interaction.isChatInputCommand()) {
       return;
     }
@@ -82,7 +103,7 @@ module.exports = {
       });
 
       const payload = {
-        content: `BUILD GLOBAL CRASH\n${safeString(error?.message, 'Unknown error.')}`,
+        content: `La commande /${safeString(interaction.commandName, 'inconnue')} a planté : ${safeString(error?.message, 'erreur inconnue.')}`.slice(0, 1900),
         flags: MessageFlags.Ephemeral,
       };
 

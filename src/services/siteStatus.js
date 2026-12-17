@@ -1,5 +1,8 @@
 const config = require('../config');
 const logger = require('../utils/logger');
+const { findChannelBinding } = require('./guildSetupStore');
+
+const getStatusChannelId = () => config.statusChannelId || findChannelBinding('statusChannelId');
 
 const STATUS_CHANNEL_NAMES = {
   online: '\u{1F7E2} \u30FBsite-online',
@@ -58,15 +61,17 @@ const fetchSiteStatus = async () => {
 };
 
 const renameStatusChannel = async (client, status) => {
-  if (!config.statusChannelId) {
-    logger.warn('Skipping site status channel update because STATUS_CHANNEL_ID is missing');
+  const statusChannelId = getStatusChannelId();
+
+  if (!statusChannelId) {
+    logger.warn('Skipping site status channel update because no status channel is configured');
     return;
   }
 
-  const channel = await client.channels.fetch(config.statusChannelId).catch(() => null);
+  const channel = await client.channels.fetch(statusChannelId).catch(() => null);
 
   if (!channel || !channel.manageable) {
-    logger.warn('Status channel not found or not manageable', { channelId: config.statusChannelId });
+    logger.warn('Status channel not found or not manageable', { channelId: statusChannelId });
     return;
   }
 
@@ -97,10 +102,10 @@ const runSiteStatusCheck = async (client) => {
 };
 
 const startSiteStatusMonitor = async (client) => {
-  if (!config.siteStatusUrl || !config.statusChannelId) {
+  if (!config.siteStatusUrl || !getStatusChannelId()) {
     logger.warn('Site status monitor started in safe mode', {
       hasUrl: Boolean(config.siteStatusUrl),
-      hasChannelId: Boolean(config.statusChannelId),
+      hasChannelId: Boolean(getStatusChannelId()),
     });
   }
 

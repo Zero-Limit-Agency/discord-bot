@@ -1,3 +1,4 @@
+const path = require('node:path');
 const dotenv = require('dotenv');
 
 dotenv.config();
@@ -124,6 +125,9 @@ const config = {
   statusCheckIntervalMs: Number.parseInt(process.env.STATUS_CHECK_INTERVAL_MS || '60000', 10),
   socialCheckIntervalMs: Number.parseInt(process.env.SOCIAL_CHECK_INTERVAL_MS || '300000', 10),
   socialFeeds: parseSocialFeeds(),
+  dataDir: process.env.DATA_DIR && process.env.DATA_DIR.trim()
+    ? path.resolve(process.env.DATA_DIR.trim())
+    : path.join(process.cwd(), '.data'),
   branding: {
     name: 'Zero Limit Agency',
     color: 0x7a1632,

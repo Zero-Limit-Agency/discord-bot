@@ -2,20 +2,23 @@ const { PermissionFlagsBits } = require('discord.js');
 const config = require('../config');
 const createWelcomeEmbed = require('../embeds/welcomeEmbed');
 const logger = require('../utils/logger');
+const { getGuildBinding } = require('../services/guildSetupStore');
 
 module.exports = {
   name: 'guildMemberAdd',
   async execute(member) {
-    if (!config.welcomeChannelId) {
-      logger.warn('Skipping welcome message because WELCOME_CHANNEL_ID is missing');
+    const welcomeChannelId = config.welcomeChannelId || getGuildBinding(member.guild.id, 'welcomeChannelId');
+
+    if (!welcomeChannelId) {
+      logger.warn('Skipping welcome message because no welcome channel is configured', { guildId: member.guild.id });
       return;
     }
 
-    const channel = member.guild.channels.cache.get(config.welcomeChannelId)
-      || await member.guild.channels.fetch(config.welcomeChannelId).catch(() => null);
+    const channel = member.guild.channels.cache.get(welcomeChannelId)
+      || await member.guild.channels.fetch(welcomeChannelId).catch(() => null);
 
     if (!channel || !channel.isTextBased()) {
-      logger.warn('Welcome channel not found or not text-based', { channelId: config.welcomeChannelId });
+      logger.warn('Welcome channel not found or not text-based', { channelId: welcomeChannelId });
       return;
     }
 

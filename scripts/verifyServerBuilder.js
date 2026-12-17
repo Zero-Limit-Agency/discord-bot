@@ -3,9 +3,15 @@
  * category inheritance, creation-time overwrites, Community fallback,
  * rollback, server settings and live preflight. No Discord API calls.
  */
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { ChannelType, PermissionsBitField } = require('discord.js');
 
 process.env.NODE_ENV = 'production';
+// Isolated data directory so the checks never touch real .data state.
+const testDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zla-server-builder-'));
+process.env.DATA_DIR = testDataDir;
 
 const { prepareTemplate, listTemplates, loadTemplate } = require('../src/services/discordTemplateService');
 const { buildDiscordPayloadsFromLoaded } = require('../src/services/discordPayloadBuilder');
@@ -18,6 +24,11 @@ const {
 } = require('../src/services/executionAdapters/discordLiveExecutionAdapter');
 const { normalizePermissionName, mapPermission } = require('../src/services/discordTemplateMapper');
 const { toGuildEditOptions } = require('../src/services/serverSettings');
+const { getGuildBinding, readGuildSetup, clearGuildSetupCache } = require('../src/services/guildSetupStore');
+const { planGuildReset } = require('../src/services/guildResetService');
+const { prepareServerSetup, runServerSetup } = require('../src/services/serverSetupService');
+const { isStaffMember } = require('../src/utils/permissions');
+const { createServerPreviewEmbed, createServerResultEmbed } = require('../src/embeds/serverSetupEmbeds');
 
 const results = [];
 
@@ -102,7 +113,7 @@ const createFakeGuild = ({ community = false, botPermissions = [PermissionsBitFi
   const roles = new Map();
   const nextId = (prefix) => `${prefix}-${++counter}`;
   const guild = {
-    id: 'guild-1',
+    id: '123456789012345678',
     features: community ? ['COMMUNITY'] : [],
     members: { me: { permissions: new PermissionsBitField(botPermissions) } },
     roles: {
@@ -285,6 +296,76 @@ const main = async () => {
     assert(allowed.ok, allowed.errors.join(' | '));
   });
 
+  await check('reset is refused on a server that is not fresh', async () => {
+    const { guild } = createFakeGuild();
+    guild.roles.cache.set('custom', { id: 'custom', name: 'Members', managed: false });
+    const refused = planGuildReset(guild);
+    assert(!refused.ok && refused.errors[0].includes('custom roles'), refused.errors.join(' | '));
+
+    const { guild: busyGuild } = createFakeGuild();
+    for (let index = 0; index < 12; index += 1) {
+      busyGuild.channels.cache.set(`c${index}`, { id: `c${index}`, name: `c${index}`, type: ChannelType.GuildText });
+    }
+    assert(!planGuildReset(busyGuild).ok, 'busy server accepted for reset');
+  });
+
+  await check('full setup flow: reset, build, persist bindings, staff detection', async () => {
+    const { guild, calls } = createFakeGuild({ community: true });
+    const deleted = [];
+    const addDefault = (id, name, type) => guild.channels.cache.set(id, {
+      id,
+      name,
+      type,
+      delete: async () => { deleted.push(name); guild.channels.cache.delete(id); },
+    });
+    addDefault('d1', 'Salons textuels', ChannelType.GuildCategory);
+    addDefault('d2', 'général', ChannelType.GuildText);
+    addDefault('d3', 'rules', ChannelType.GuildText);
+    addDefault('d4', 'Général', ChannelType.GuildVoice);
+
+    const prepared = await prepareServerSetup({
+      guild,
+      templateSlug: 'agence-zero-limit',
+      reset: true,
+      keepChannelIds: ['d2'],
+    });
+    assert(prepared.ok, `${prepared.stage}: ${(prepared.errors || []).join(' | ')}`);
+    assert(prepared.resetPlan.toDelete.length === 3 && prepared.resetPlan.kept.length === 1, 'reset plan wrong');
+    createServerPreviewEmbed({ ...prepared, resetPlan: prepared.resetPlan }).toJSON();
+
+    const progress = [];
+    const result = await runServerSetup({
+      guild,
+      prepared,
+      userId: '42',
+      onProgress: async (entry) => { progress.push(entry); },
+    });
+    assert(result.ok && result.run.finalStatus === 'success', `status ${result.run?.finalStatus}: ${(result.errors || []).join(' | ')}`);
+    assert(deleted.length === 3 && !deleted.includes('général'), `deleted ${deleted.join(',')}`);
+    assert(deleted.indexOf('Salons textuels') === deleted.length - 1, 'categories must be deleted last');
+    assert(progress.length > 0 && progress[progress.length - 1].done === prepared.summary.totalSteps, 'progress incomplete');
+    assert(calls.some((call) => call.op === 'editGuild'), 'settings not applied');
+
+    clearGuildSetupCache();
+    const record = readGuildSetup(guild.id);
+    assert(record && record.templateSlug === 'agence-zero-limit', 'setup not persisted');
+    const welcomeId = getGuildBinding(guild.id, 'welcomeChannelId');
+    assert(welcomeId && guild.channels.cache.has(welcomeId), 'welcome binding not resolved to a created channel');
+    const staffRoleIds = getGuildBinding(guild.id, 'staffRoleIds') || [];
+    assert(staffRoleIds.length > 0, 'staff roles not bound');
+
+    const member = {
+      guild,
+      permissions: new PermissionsBitField([]),
+      roles: { cache: new Map([[staffRoleIds[0], { id: staffRoleIds[0] }]]) },
+    };
+    member.roles.cache.some = (fn) => Array.from(member.roles.cache.values()).some(fn);
+    assert(isStaffMember(member), 'stored staff role not recognized');
+
+    const embed = createServerResultEmbed({ templateName: prepared.planResult.template.name, result: { ...result, kept: prepared.resetPlan.kept } }).toJSON();
+    assert(embed.fields.some((field) => field.name.includes('branchées')), 'result embed lacks bindings');
+  });
+
   const officialTemplates = listTemplates().filter((entry) => entry.source === 'official');
 
   for (const entry of officialTemplates) {
@@ -299,6 +380,8 @@ const main = async () => {
       assert(run.run.finalStatus === 'success', `status ${run.run.finalStatus}`);
     });
   }
+
+  fs.rmSync(testDataDir, { recursive: true, force: true });
 
   const failed = results.filter((result) => !result.ok);
   console.log(`\n${results.length - failed.length}/${results.length} server builder checks passed.`);

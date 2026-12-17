@@ -8,7 +8,21 @@
       "color": "#7A1632",
       "hoist": true,
       "mentionable": false,
-      "permissions": ["view_channel", "manage_channels", "manage_messages", "send_messages", "read_message_history", "mention_everyone", "attach_files", "embed_links", "connect", "speak"]
+      "permissions": [
+        "view_channel",
+        "manage_channels",
+        "manage_messages",
+        "send_messages",
+        "read_message_history",
+        "mention_everyone",
+        "attach_files",
+        "embed_links",
+        "manage_roles",
+        "kick_members",
+        "ban_members",
+        "moderate_members",
+        "view_audit_log"
+      ]
     },
     {
       "id": "staff",
@@ -16,7 +30,18 @@
       "color": "#A63A58",
       "hoist": true,
       "mentionable": false,
-      "permissions": ["view_channel", "manage_channels", "manage_messages", "send_messages", "read_message_history", "attach_files", "embed_links", "connect", "speak"]
+      "permissions": [
+        "view_channel",
+        "manage_channels",
+        "manage_messages",
+        "send_messages",
+        "read_message_history",
+        "attach_files",
+        "embed_links",
+        "moderate_members",
+        "kick_members",
+        "manage_nicknames"
+      ]
     },
     {
       "id": "player",
@@ -24,7 +49,11 @@
       "color": "#D9D9D9",
       "hoist": true,
       "mentionable": true,
-      "permissions": ["view_channel", "send_messages", "read_message_history", "connect", "speak"]
+      "permissions": [
+        "view_channel",
+        "send_messages",
+        "read_message_history"
+      ]
     },
     {
       "id": "community",
@@ -32,7 +61,11 @@
       "color": "#808080",
       "hoist": false,
       "mentionable": true,
-      "permissions": ["view_channel", "send_messages", "read_message_history", "connect"]
+      "permissions": [
+        "view_channel",
+        "send_messages",
+        "read_message_history"
+      ]
     }
   ],
   "categories": [
@@ -42,7 +75,37 @@
     },
     {
       "id": "team",
-      "name": "TEAM"
+      "name": "TEAM",
+      "permissions": [
+        {
+          "target": "@everyone",
+          "deny": [
+            "view_channel"
+          ]
+        },
+        {
+          "target": "player",
+          "allow": [
+            "view_channel",
+            "send_messages",
+            "read_message_history",
+            "connect",
+            "speak",
+            "stream"
+          ]
+        },
+        {
+          "target": "staff",
+          "allow": [
+            "view_channel",
+            "send_messages",
+            "read_message_history",
+            "connect",
+            "speak",
+            "stream"
+          ]
+        }
+      ]
     },
     {
       "id": "media",
@@ -63,8 +126,13 @@
       "permissions": [
         {
           "target": "@everyone",
-          "allow": ["view_channel", "read_message_history"],
-          "deny": ["send_messages"]
+          "allow": [
+            "view_channel",
+            "read_message_history"
+          ],
+          "deny": [
+            "send_messages"
+          ]
         }
       ]
     },
@@ -115,5 +183,19 @@
         }
       ]
     }
-  ]
+  ],
+  "onboardingChannelId": "welcome",
+  "settings": {
+    "verificationLevel": "low",
+    "explicitContentFilter": "members_without_roles",
+    "defaultNotifications": "only_mentions",
+    "systemChannelId": "welcome"
+  },
+  "bindings": {
+    "welcomeChannelId": "welcome",
+    "staffRoleIds": [
+      "founder",
+      "staff"
+    ]
+  }
 }
