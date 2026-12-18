@@ -1,0 +1,34 @@
+const { ROLE_SELECT_PREFIX, TICKET_OPEN_ID } = require('../services/featurePanels');
+const { TICKET_CLOSE_ID, closeTicket, openTicket } = require('../services/ticketService');
+const { handleRoleSelect } = require('../services/rolePanelService');
+
+/*
+ * Routes persistent buttons and menus posted by the bot (ticket and role
+ * panels). Components owned by a command collector (for example the
+ * /server setup confirmation) are not listed here and are left alone.
+ */
+
+const findComponentHandler = (interaction) => {
+  const customId = interaction.customId || '';
+
+  if (interaction.isButton?.()) {
+    if (customId === TICKET_OPEN_ID) {
+      return openTicket;
+    }
+
+    if (customId === TICKET_CLOSE_ID) {
+      return closeTicket;
+    }
+  }
+
+  if (interaction.isStringSelectMenu?.() && customId.startsWith(ROLE_SELECT_PREFIX)) {
+    const panelIndex = Number.parseInt(customId.slice(ROLE_SELECT_PREFIX.length), 10);
+    return Number.isInteger(panelIndex) ? (current) => handleRoleSelect(current, panelIndex) : null;
+  }
+
+  return null;
+};
+
+module.exports = {
+  findComponentHandler,
+};

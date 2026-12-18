@@ -3,10 +3,12 @@ const config = require('../config');
 const createWelcomeEmbed = require('../embeds/welcomeEmbed');
 const logger = require('../utils/logger');
 const { getGuildBinding } = require('../services/guildSetupStore');
+const { requestCounterRefresh } = require('../services/counterService');
 
 module.exports = {
   name: 'guildMemberAdd',
   async execute(member) {
+    requestCounterRefresh(member.guild);
     const welcomeChannelId = config.welcomeChannelId || getGuildBinding(member.guild.id, 'welcomeChannelId');
 
     if (!welcomeChannelId) {

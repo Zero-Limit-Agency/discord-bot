@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { MessageFlags } = require('discord.js');
 const logger = require('../utils/logger');
+const { findComponentHandler } = require('../components');
 
 const globalCrashDebugDirectoryPath = path.join(process.cwd(), 'debug', 'global-command-crashes');
 
@@ -66,6 +67,24 @@ module.exports = {
       } catch (error) {
         logger.warn('Autocomplete failed', { command: interaction.commandName, error: error.message });
         await interaction.respond([]).catch(() => null);
+      }
+
+      return;
+    }
+
+    if (interaction.isMessageComponent?.()) {
+      const handler = findComponentHandler(interaction);
+
+      if (!handler) {
+        return;
+      }
+
+      try {
+        await handler(interaction);
+      } catch (error) {
+        logger.error('Component interaction failed', { customId: interaction.customId, error: error.message });
+        const payload = { content: 'Cette action a échoué, réessaie dans un instant.', flags: MessageFlags.Ephemeral };
+        await (interaction.deferred || interaction.replied ? interaction.followUp(payload) : interaction.reply(payload)).catch(() => null);
       }
 
       return;

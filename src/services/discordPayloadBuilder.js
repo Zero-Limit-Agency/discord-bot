@@ -209,6 +209,7 @@ const buildChannelPayload = (channel, index, roleIds, warnings, errors, category
         ? Math.min(channel.userLimit, channel.type === 'stage' ? 10000 : 99)
         : undefined,
       parent: channel.categoryId || undefined,
+      counter: channel.counter || undefined,
       permissionOverwrites: mergeOverwrites(inheritedOverwrites, explicitOverwrites),
     },
   };

@@ -1,7 +1,23 @@
 const { ChannelType, OverwriteType, PermissionsBitField } = require('discord.js');
 const { toGuildEditOptions } = require('../serverSettings');
 
-const communityOnlyChannelTypes = new Set([ChannelType.GuildAnnouncement, ChannelType.GuildForum]);
+const communityOnlyChannelTypes = new Set([ChannelType.GuildAnnouncement, ChannelType.GuildForum, ChannelType.GuildStageVoice]);
+const voiceLikeChannelTypes = new Set([ChannelType.GuildVoice, ChannelType.GuildStageVoice]);
+
+// Without Community, stage channels fall back to voice, the rest to text.
+const communityFallbackType = (type) => (type === ChannelType.GuildStageVoice ? ChannelType.GuildVoice : ChannelType.GuildText);
+
+const counterValue = (guild, kind) => {
+  switch (kind) {
+    case 'boosts':
+      return guild?.premiumSubscriptionCount || 0;
+    case 'voice':
+    case 'online':
+      return 0;
+    default:
+      return guild?.memberCount || 0;
+  }
+};
 const isCommunityGuild = (guild) => Array.isArray(guild?.features) && guild.features.includes('COMMUNITY');
 
 const asBigInt = (value) => {
@@ -154,7 +170,7 @@ const validateLiveExecutionPreflight = async (guild, executionPlanResult, prefli
     .length;
 
   if (communityOnlyCount && !isCommunityGuild(guild)) {
-    warnings.push(`${communityOnlyCount} announcement/forum channel(s) will be created as text channels because Community is not enabled on this server.`);
+    warnings.push(`${communityOnlyCount} announcement/forum/stage channel(s) will be downgraded (to text, or to voice for stages) because Community is not enabled on this server.`);
   }
 
   const settingsStep = steps.find((step) => step.action === 'apply_server_settings');
@@ -304,17 +320,20 @@ const createLiveDiscordExecutionAdapter = (guild) => ({
       let type = payload.type;
 
       if (communityOnlyChannelTypes.has(type) && !isCommunityGuild(guild)) {
-        warnings.push(`Channel "${templateRef}" was created as a text channel because announcement/forum channels require a Community server.`);
-        type = ChannelType.GuildText;
+        type = communityFallbackType(type);
+        warnings.push(`Channel "${templateRef}" was created as a ${type === ChannelType.GuildVoice ? 'voice' : 'text'} channel because announcement/forum/stage channels require a Community server.`);
       }
 
+      const isVoiceLike = voiceLikeChannelTypes.has(type);
+      const name = String(payload.name || '').replace(/\{count\}/g, String(counterValue(guild, payload.counter)));
+
       const createdChannel = await guild.channels.create({
-        name: payload.name,
+        name,
         type,
-        topic: type === ChannelType.GuildVoice ? undefined : payload.topic,
+        topic: isVoiceLike ? undefined : payload.topic,
         nsfw: payload.nsfw,
-        rateLimitPerUser: type === ChannelType.GuildVoice ? undefined : payload.rateLimitPerUser,
-        userLimit: type === ChannelType.GuildVoice ? payload.userLimit : undefined,
+        rateLimitPerUser: isVoiceLike ? undefined : payload.rateLimitPerUser,
+        userLimit: isVoiceLike ? payload.userLimit : undefined,
         parent: resolvedParentId || undefined,
         permissionOverwrites: overwrites,
         reason: `Template creation: channel ${templateRef}`,

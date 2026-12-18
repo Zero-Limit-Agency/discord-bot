@@ -7,6 +7,9 @@ const {
 } = require('./executionAdapters/discordLiveExecutionAdapter');
 const { executeGuildReset, planGuildReset } = require('./guildResetService');
 const { saveGuildSetup } = require('./guildSetupStore');
+const { listTemplateFeatures } = require('./serverFeatures');
+const { publishFeaturePanels } = require('./featurePanels');
+const { refreshGuildCounters } = require('./counterService');
 
 /*
  * One place for the full "build a server from a template" flow, shared by
@@ -29,7 +32,13 @@ const summarizePlan = (planResult) => {
   const steps = getPlanSteps(planResult);
   const count = (action) => steps.filter((step) => step.action === action).length;
 
+  const features = listTemplateFeatures(planResult?.template);
+
   return {
+    counters: features.counters.length,
+    tempVoiceHubs: features.tempVoiceHubs.length,
+    ticketPanels: features.ticketPanels.length,
+    rolePanels: features.rolePanels.length,
     roles: count('create_role'),
     categories: count('create_category'),
     channels: count('create_channel'),
@@ -53,8 +62,14 @@ const findMissingBotPermissions = (botMember, planResult) => {
     .filter(([, flag]) => !permissions.has(flag))
     .map(([name]) => name);
 
-  if (summarizePlan(planResult).settings && !permissions.has(PermissionsBitField.Flags.ManageGuild)) {
+  const summary = summarizePlan(planResult);
+
+  if (summary.settings && !permissions.has(PermissionsBitField.Flags.ManageGuild)) {
     missing.push('ManageGuild');
+  }
+
+  if (summary.tempVoiceHubs && !permissions.has(PermissionsBitField.Flags.MoveMembers)) {
+    missing.push('MoveMembers');
   }
 
   return missing;
@@ -69,8 +84,9 @@ const prepareServerSetup = async ({
   templateSlug,
   reset = false,
   keepChannelIds = [],
+  style = null,
 }) => {
-  const dryRunResult = await executeDryRun(templateSlug);
+  const dryRunResult = await executeDryRun(templateSlug, undefined, { style });
 
   if (!dryRunResult.ok) {
     return {
@@ -203,6 +219,20 @@ const runServerSetup = async ({
       runtimeRefs: run.runtimeRefs,
       bindings: prepared.planResult.template.bindings,
       createdBy: userId,
+      template: prepared.planResult.template,
+    });
+  }
+
+  const featureWarnings = [];
+
+  if (setupSave?.ok) {
+    const panels = await publishFeaturePanels(guild, setupSave.record.features).catch((error) => ({
+      posted: 0,
+      warnings: [`Panels could not be posted: ${error.message}`],
+    }));
+    featureWarnings.push(...panels.warnings);
+    await refreshGuildCounters(guild).catch((error) => {
+      featureWarnings.push(`Counters could not be refreshed: ${error.message}`);
     });
   }
 
@@ -227,7 +257,7 @@ const runServerSetup = async ({
     run,
     resetResult,
     setupSave,
-    warnings: [...prepared.warnings, ...stepWarnings],
+    warnings: [...prepared.warnings, ...stepWarnings, ...featureWarnings],
     errors: stepErrors,
     debugFilePath: liveRunResult.debugFilePath,
   };

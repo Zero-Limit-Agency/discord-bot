@@ -14,6 +14,8 @@ const channelIcon = (type) => {
   switch (type) {
     case ChannelType.GuildVoice:
       return '🔊';
+    case ChannelType.GuildStageVoice:
+      return '🎙️';
     case ChannelType.GuildAnnouncement:
       return '📢';
     case ChannelType.GuildForum:
@@ -87,6 +89,17 @@ const describeSettings = (planResult) => {
   ].join('\n');
 };
 
+const describeFeatures = (summary) => {
+  const parts = [
+    summary.counters ? `${summary.counters} compteur(s)` : null,
+    summary.tempVoiceHubs ? `${summary.tempVoiceHubs} vocal(aux) temporaire(s)` : null,
+    summary.ticketPanels ? 'tickets' : null,
+    summary.rolePanels ? 'menu de rôles' : null,
+  ].filter(Boolean);
+
+  return parts.length ? `Fonctions : ${parts.join(' · ')}` : null;
+};
+
 const createServerPreviewEmbed = ({ planResult, summary, warnings = [], resetPlan = null, title = 'APERÇU DU SERVEUR' }) => {
   const embed = new EmbedBuilder()
     .setColor(config.branding.color)
@@ -96,6 +109,7 @@ const createServerPreviewEmbed = ({ planResult, summary, warnings = [], resetPla
       planResult.template.description || null,
       '',
       `${summary.roles} rôles · ${summary.categories} catégories · ${summary.channels} salons · ${summary.embeds} messages`,
+      describeFeatures(summary),
     ].filter((line) => line !== null).join('\n'), DESCRIPTION_LIMIT))
     .addFields(
       { name: 'Structure', value: clip(renderStructure(planResult)), inline: false },

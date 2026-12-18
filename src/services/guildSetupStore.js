@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const config = require('../config');
 const logger = require('../utils/logger');
+const { collectSetupFeatures, emptyFeatures } = require('./serverFeatures');
 
 /*
  * Remembers what the server builder created on each guild (template refs ->
@@ -94,6 +95,16 @@ const resolveBindings = (bindings, created) => {
   return resolved;
 };
 
+const writeRecord = (guildId, record) => {
+  fs.mkdirSync(getSetupsDirectoryPath(), { recursive: true });
+  const filePath = getSetupPath(guildId);
+  const temporaryPath = `${filePath}.${process.pid}.tmp`;
+  fs.writeFileSync(temporaryPath, `${JSON.stringify(record, null, 2)}\n`, 'utf8');
+  fs.renameSync(temporaryPath, filePath);
+  cache.set(guildId, record);
+  return filePath;
+};
+
 const saveGuildSetup = ({
   guildId,
   templateSlug,
@@ -101,6 +112,7 @@ const saveGuildSetup = ({
   runtimeRefs,
   bindings,
   createdBy,
+  template = null,
 }) => {
   if (!isSafeGuildId(guildId)) {
     return { ok: false, error: 'A valid guild ID is required.' };
@@ -115,15 +127,12 @@ const saveGuildSetup = ({
     createdAt: new Date().toISOString(),
     created,
     bindings: resolveBindings(bindings, created),
+    features: collectSetupFeatures(template, created),
+    ticketCounter: 0,
   };
 
   try {
-    fs.mkdirSync(getSetupsDirectoryPath(), { recursive: true });
-    const filePath = getSetupPath(guildId);
-    const temporaryPath = `${filePath}.${process.pid}.tmp`;
-    fs.writeFileSync(temporaryPath, `${JSON.stringify(record, null, 2)}\n`, 'utf8');
-    fs.renameSync(temporaryPath, filePath);
-    cache.set(guildId, record);
+    const filePath = writeRecord(guildId, record);
     logger.info('Guild setup saved', {
       guildId,
       template: templateSlug,
@@ -168,8 +177,48 @@ const findChannelBinding = (key) => {
 
 const clearGuildSetupCache = () => cache.clear();
 
+/**
+ * Applies a change to a stored setup (for example the ticket counter).
+ * Returns the updated record, or null when there is no setup.
+ */
+const updateGuildSetup = (guildId, mutate) => {
+  const current = readGuildSetup(guildId);
+
+  if (!current) {
+    return null;
+  }
+
+  const next = mutate({ ...current }) || current;
+
+  try {
+    writeRecord(guildId, next);
+    return next;
+  } catch (error) {
+    logger.error('Guild setup could not be updated', { guildId, error: error.message });
+    return null;
+  }
+};
+
+const listGuildSetupIds = () => {
+  const directoryPath = getSetupsDirectoryPath();
+
+  if (!fs.existsSync(directoryPath)) {
+    return [];
+  }
+
+  return fs.readdirSync(directoryPath)
+    .filter((fileName) => fileName.endsWith('.json'))
+    .map((fileName) => fileName.replace(/\.json$/, ''))
+    .filter(isSafeGuildId);
+};
+
+const getGuildFeatures = (guildId) => readGuildSetup(guildId)?.features || emptyFeatures();
+
 module.exports = {
   clearGuildSetupCache,
+  getGuildFeatures,
+  listGuildSetupIds,
+  updateGuildSetup,
   findChannelBinding,
   getGuildBinding,
   readGuildSetup,

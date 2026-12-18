@@ -9,6 +9,8 @@ const config = require('../config');
 const { isStaffMember } = require('../utils/permissions');
 const logger = require('../utils/logger');
 const { saveGuildSetup } = require('../services/guildSetupStore');
+const { publishFeaturePanels } = require('../services/featurePanels');
+const { refreshGuildCounters } = require('../services/counterService');
 const { executeDryRun, executeLiveRunFromPlan } = require('../services/discordTemplateRunner');
 const {
   createLiveDiscordExecutionAdapter,
@@ -204,14 +206,20 @@ module.exports = {
       const liveRunResult = await executeLiveRunFromPlan(dryRunResult, liveAdapter, { rollbackOnFailure });
 
       if (liveRunResult.ok && ['success', 'partial'].includes(liveRunResult.liveRun.finalStatus)) {
-        saveGuildSetup({
+        const setupSave = saveGuildSetup({
           guildId: interaction.guildId,
           templateSlug: liveRunResult.slug,
           templateName: liveRunResult.template.name,
           runtimeRefs: liveRunResult.liveRun.runtimeRefs,
           bindings: liveRunResult.template.bindings,
           createdBy: interaction.user.id,
+          template: liveRunResult.template,
         });
+
+        if (setupSave.ok) {
+          await publishFeaturePanels(interaction.guild, setupSave.record.features).catch(() => null);
+          await refreshGuildCounters(interaction.guild).catch(() => null);
+        }
       }
 
       if (liveRunResult.ok) {

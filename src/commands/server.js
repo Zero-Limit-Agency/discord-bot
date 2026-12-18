@@ -1,3 +1,4 @@
+const { listNamingStyles } = require('../services/templateLayout');
 const {
   ActionRowBuilder,
   ButtonBuilder,
@@ -80,7 +81,8 @@ const replyPreparationFailure = async (interaction, prepared) => {
 const handlePreview = async (interaction) => {
   await interaction.deferReply(ephemeral);
   const templateSlug = interaction.options.getString('template', true);
-  const prepared = await prepareServerSetup({ guild: interaction.guild, templateSlug });
+  const style = interaction.options.getString('style');
+  const prepared = await prepareServerSetup({ guild: interaction.guild, templateSlug, style });
 
   if (!prepared.ok && !prepared.planResult) {
     await replyPreparationFailure(interaction, prepared);
@@ -143,9 +145,11 @@ const handleSetup = async (interaction) => {
   const templateSlug = interaction.options.getString('template', true);
   const reset = interaction.options.getBoolean('reset') === true;
   const rollbackOnFailure = interaction.options.getBoolean('rollback') !== false;
+  const style = interaction.options.getString('style');
   const prepared = await prepareServerSetup({
     guild: interaction.guild,
     templateSlug,
+    style,
     reset,
     keepChannelIds: [interaction.channelId],
   });
@@ -239,6 +243,12 @@ const handleSetup = async (interaction) => {
   }
 };
 
+const styleOption = (option) => option
+  .setName('style')
+  .setDescription('Style des noms (sinon celui du modèle).')
+  .setRequired(false)
+  .addChoices(...listNamingStyles().map((style) => ({ name: style.label.slice(0, 100), value: style.value })));
+
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('server')
@@ -250,11 +260,13 @@ module.exports = {
     .addSubcommand((subcommand) => subcommand
       .setName('preview')
       .setDescription('Prévisualiser un modèle et vérifier qu\'il peut être appliqué ici.')
-      .addStringOption(templateOption))
+      .addStringOption(templateOption)
+      .addStringOption(styleOption))
     .addSubcommand((subcommand) => subcommand
       .setName('setup')
       .setDescription('Créer rôles, catégories, salons, messages et réglages à partir d\'un modèle.')
       .addStringOption(templateOption)
+      .addStringOption(styleOption)
       .addBooleanOption((option) => option
         .setName('reset')
         .setDescription('Supprimer d\'abord les salons par défaut (serveur neuf uniquement).')

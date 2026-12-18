@@ -1,0 +1,194 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { ChannelType, PermissionFlagsBits } = require('discord.js');
+const config = require('../config');
+const logger = require('../utils/logger');
+const { getGuildFeatures, listGuildSetupIds } = require('./guildSetupStore');
+
+/*
+ * "Create your channel" voice hubs: joining a hub creates a personal voice
+ * channel next to it, moves the member there, and deletes it once empty.
+ * Created channels are remembered on disk so a restart can clean them up.
+ */
+
+const getStorePath = () => path.join(config.dataDir, 'temp-voice.json');
+
+const readStore = () => {
+  try {
+    return JSON.parse(fs.readFileSync(getStorePath(), 'utf8'));
+  } catch {
+    return {};
+  }
+};
+
+const writeStore = (store) => {
+  try {
+    fs.mkdirSync(config.dataDir, { recursive: true });
+    const filePath = getStorePath();
+    const temporaryPath = `${filePath}.${process.pid}.tmp`;
+    fs.writeFileSync(temporaryPath, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
+    fs.renameSync(temporaryPath, filePath);
+  } catch (error) {
+    logger.error('Temporary voice store could not be saved', { error: error.message });
+  }
+};
+
+// store: { [guildId]: { [channelId]: ownerId } }
+const trackChannel = (guildId, channelId, ownerId) => {
+  const store = readStore();
+  store[guildId] = { ...(store[guildId] || {}), [channelId]: ownerId };
+  writeStore(store);
+};
+
+const untrackChannel = (guildId, channelId) => {
+  const store = readStore();
+
+  if (store[guildId]?.[channelId]) {
+    delete store[guildId][channelId];
+    writeStore(store);
+  }
+};
+
+const getTrackedChannels = (guildId) => readStore()[guildId] || {};
+
+const findHub = (guildId, channelId) => (getGuildFeatures(guildId).tempVoiceHubs || [])
+  .find((hub) => hub.channelId === channelId) || null;
+
+const sanitizeName = (value) => String(value || '').replace(/[\r\n]/g, ' ').trim().slice(0, 100) || 'Salon vocal';
+
+const createPersonalChannel = async (member, hub, hubChannel) => {
+  const guild = member.guild;
+  const tracked = getTrackedChannels(guild.id);
+  const existingId = Object.keys(tracked).find((channelId) => tracked[channelId] === member.id);
+  const existing = existingId ? guild.channels.cache.get(existingId) : null;
+
+  // One personal channel per member: send them back to the one they own.
+  if (existing) {
+    await member.voice.setChannel(existing, 'Back to own temporary channel').catch(() => null);
+    return existing;
+  }
+
+  if (existingId) {
+    untrackChannel(guild.id, existingId);
+  }
+
+  const name = sanitizeName(hub.nameFormat.replace(/\{user\}/g, member.displayName));
+  const channel = await guild.channels.create({
+    name,
+    type: ChannelType.GuildVoice,
+    parent: hubChannel.parentId || hub.categoryId || undefined,
+    userLimit: hub.userLimit || undefined,
+    permissionOverwrites: [
+      ...hubChannel.permissionOverwrites.cache.map((overwrite) => ({
+        id: overwrite.id,
+        type: overwrite.type,
+        allow: overwrite.allow.bitfield,
+        deny: overwrite.deny.bitfield,
+      })),
+      {
+        id: member.id,
+        allow: [
+          PermissionFlagsBits.ViewChannel,
+          PermissionFlagsBits.Connect,
+          PermissionFlagsBits.Speak,
+          PermissionFlagsBits.ManageChannels,
+          PermissionFlagsBits.MoveMembers,
+          PermissionFlagsBits.MuteMembers,
+        ],
+      },
+    ],
+    reason: `Temporary voice channel for ${member.user.tag}`,
+  });
+
+  trackChannel(guild.id, channel.id, member.id);
+
+  try {
+    await member.voice.setChannel(channel, 'Moved to temporary voice channel');
+  } catch (error) {
+    logger.warn('Member could not be moved to temporary channel', { guildId: guild.id, error: error.message });
+  }
+
+  logger.info('Temporary voice channel created', { guildId: guild.id, channelId: channel.id, ownerId: member.id });
+  return channel;
+};
+
+const deleteIfEmpty = async (channel) => {
+  if (!channel || channel.members?.size) {
+    return false;
+  }
+
+  try {
+    await channel.delete('Temporary voice channel is empty');
+    untrackChannel(channel.guild.id, channel.id);
+    logger.info('Temporary voice channel deleted', { guildId: channel.guild.id, channelId: channel.id });
+    return true;
+  } catch (error) {
+    logger.warn('Temporary voice channel could not be deleted', { channelId: channel.id, error: error.message });
+    return false;
+  }
+};
+
+const handleVoiceStateUpdate = async (oldState, newState) => {
+  const guild = newState.guild || oldState.guild;
+
+  if (!guild) {
+    return;
+  }
+
+  if (oldState.channelId && oldState.channelId !== newState.channelId && getTrackedChannels(guild.id)[oldState.channelId]) {
+    await deleteIfEmpty(oldState.channel);
+  }
+
+  if (!newState.channelId || newState.channelId === oldState.channelId || !newState.member || newState.member.user.bot) {
+    return;
+  }
+
+  const hub = findHub(guild.id, newState.channelId);
+
+  if (!hub) {
+    return;
+  }
+
+  try {
+    await createPersonalChannel(newState.member, hub, newState.channel);
+  } catch (error) {
+    logger.error('Temporary voice channel creation failed', { guildId: guild.id, error: error.message });
+  }
+};
+
+/**
+ * Removes tracked channels left empty (or deleted) while the bot was off.
+ */
+const sweepTemporaryChannels = async (client) => {
+  const store = readStore();
+  let removed = 0;
+
+  for (const [guildId, channels] of Object.entries(store)) {
+    const guild = client.guilds.cache.get(guildId);
+
+    if (!guild) {
+      continue;
+    }
+
+    for (const channelId of Object.keys(channels)) {
+      const channel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
+
+      if (!channel) {
+        untrackChannel(guildId, channelId);
+        continue;
+      }
+
+      if (await deleteIfEmpty(channel)) {
+        removed += 1;
+      }
+    }
+  }
+
+  const hubs = listGuildSetupIds().reduce((total, guildId) => total + (getGuildFeatures(guildId).tempVoiceHubs || []).length, 0);
+  logger.info('Temporary voice service ready', { hubs, removed });
+};
+
+module.exports = {
+  handleVoiceStateUpdate,
+  sweepTemporaryChannels,
+};
