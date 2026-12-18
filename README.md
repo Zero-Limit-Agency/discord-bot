@@ -47,7 +47,9 @@ Environment variables always take priority over what the server builder saved.
 | `/build prompt: [file]` | Staff | Generate a draft template with AI (LM Studio). Drafts appear in `/server templates`. |
 | `/announce`, `/rules-post`, `/how-to-use-post`, `/links-post` | Staff | Post branded embeds. |
 | `/status` | Everyone | Bot status. |
-| `/template-preview`, `/template-plan`, `/template-payload`, `/template-execution-plan`, `/template-simulate`, `/template-run-dry`, `/template-create` | Staff | Low-level template debugging commands (kept for compatibility). |
+| `/template-create template: confirm:true [rollback]` | Staff | Apply a template without the confirmation buttons (scripted use). |
+
+Staff commands are hidden by default to members without **Manage Server**. To give them to a staff role, open Server Settings → Integrations → the bot, and allow that role on the commands you want. The bot still checks `STAFF_ROLE_IDS` / Administrator / bound staff roles when a command runs.
 
 ## Server Builder
 

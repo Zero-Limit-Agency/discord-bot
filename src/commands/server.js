@@ -243,6 +243,7 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('server')
     .setDescription('Construire un serveur Discord complet à partir d\'un modèle.')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((subcommand) => subcommand
       .setName('templates')
       .setDescription('Lister les modèles disponibles.'))

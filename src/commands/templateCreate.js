@@ -1,6 +1,7 @@
 const {
   EmbedBuilder,
   MessageFlags,
+  PermissionFlagsBits,
   PermissionsBitField,
   SlashCommandBuilder,
 } = require('discord.js');
@@ -93,6 +94,7 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('template-create')
     .setDescription('Create Discord roles, categories, channels and onboarding embeds from a validated template.')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addStringOption((option) => option
       .setName('template')
       .setDescription('Template slug to create, for example esport-team.')

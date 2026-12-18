@@ -41,6 +41,7 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('how-to-use-post')
     .setDescription('Post the public server usage guide in a selected channel.')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addChannelOption((option) => option
       .setName('channel')
       .setDescription('The channel where the guide will be posted.')

@@ -1,6 +1,7 @@
 const {
   EmbedBuilder,
   MessageFlags,
+  PermissionFlagsBits,
   SlashCommandBuilder,
 } = require('discord.js');
 const { randomUUID } = require('node:crypto');
@@ -1180,6 +1181,7 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('build')
     .setDescription('Prepare a local LM Studio build request from a prompt and optional file.')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addStringOption((option) => option
       .setName('prompt')
       .setDescription('Build prompt for the future LM Studio generation.')

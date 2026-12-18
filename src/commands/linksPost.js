@@ -41,6 +41,7 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('links-post')
     .setDescription('Post the official Zero Limit Agency links in a selected channel.')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addChannelOption((option) => option
       .setName('channel')
       .setDescription('The channel where the links will be posted.')

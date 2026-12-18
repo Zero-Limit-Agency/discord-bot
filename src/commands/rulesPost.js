@@ -45,6 +45,7 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('rules-post')
     .setDescription('Post the full Zero Limit Agency rules in a selected channel.')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addChannelOption((option) => option
       .setName('channel')
       .setDescription('The channel where the rules will be posted.')

@@ -59,6 +59,7 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('announce')
     .setDescription('Send a staff announcement embed to a selected channel.')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addChannelOption((option) => option
       .setName('channel')
       .setDescription('The channel where the announcement will be posted.')
