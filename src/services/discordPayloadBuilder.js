@@ -14,6 +14,7 @@ const {
   normalizePermissionName,
   roleOnlyPermissions,
   voiceOnlyPermissions,
+  isVoiceLikeType,
 } = require('./discordTemplateMapper');
 
 const debugDirectoryPath = path.join(process.cwd(), 'debug', 'generated-payloads');
@@ -49,12 +50,12 @@ const buildPermissionBitfield = (permissions, pathLabel, warnings, errors, chann
       return;
     }
 
-    if (!isRole && !isCategory && channelType && channelType !== 'voice' && voiceOnlyPermissions.has(permission)) {
+    if (!isRole && !isCategory && channelType && !isVoiceLikeType(channelType) && voiceOnlyPermissions.has(permission)) {
       warnings.push(`${pathLabel} dropped voice-oriented permission "${permission}" outside a voice channel overwrite.`);
       return;
     }
 
-    if (channelType === 'voice' && textOnlyOnVoicePermissions.includes(permission)) {
+    if (isVoiceLikeType(channelType) && textOnlyOnVoicePermissions.includes(permission)) {
       warnings.push(`${pathLabel} dropped text-oriented permission "${permission}" on a voice channel.`);
       return;
     }
@@ -204,8 +205,8 @@ const buildChannelPayload = (channel, index, roleIds, warnings, errors, category
       rateLimitPerUser: Number.isInteger(channel.slowmode) && channel.slowmode > 0
         ? Math.min(channel.slowmode, 21600)
         : undefined,
-      userLimit: channel.type === 'voice' && Number.isInteger(channel.userLimit) && channel.userLimit > 0
-        ? Math.min(channel.userLimit, 99)
+      userLimit: isVoiceLikeType(channel.type) && Number.isInteger(channel.userLimit) && channel.userLimit > 0
+        ? Math.min(channel.userLimit, channel.type === 'stage' ? 10000 : 99)
         : undefined,
       parent: channel.categoryId || undefined,
       permissionOverwrites: mergeOverwrites(inheritedOverwrites, explicitOverwrites),
@@ -398,8 +399,8 @@ const buildDiscordPayloadsFromLoaded = (loaded) => {
   };
 };
 
-const buildDiscordPayloads = (slug) => {
-  const loaded = loadTemplate(slug);
+const buildDiscordPayloads = (slug, options = {}) => {
+  const loaded = loadTemplate(slug, options);
 
   if (!loaded.ok) {
     return loaded;

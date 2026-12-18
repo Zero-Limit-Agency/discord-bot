@@ -312,8 +312,8 @@ const buildExecutionPlanFromPayloadResult = (payloadResult) => {
   };
 };
 
-const buildExecutionPlan = (slug) => {
-  const payloadResult = buildDiscordPayloads(slug);
+const buildExecutionPlan = (slug, options = {}) => {
+  const payloadResult = buildDiscordPayloads(slug, options);
 
   if (!payloadResult.ok) {
     return payloadResult;

@@ -8,7 +8,7 @@ const {
   officialTemplatesDirectoryPath,
 } = require('./draftTemplateStore');
 
-const validChannelTypes = ['text', 'voice', 'announcement', 'forum'];
+const validChannelTypes = ['text', 'voice', 'stage', 'announcement', 'forum'];
 const LARGE_TEMPLATE_THRESHOLD = 25;
 const templateSearchDirectories = [
   {
@@ -403,7 +403,7 @@ const validateTemplate = (template) => {
 
 const prepareTemplate = (parsed, metadata = {}) => {
   const normalizedSlug = String(metadata.slug || '').trim().toLowerCase() || 'inline-template';
-  const normalized = normalizeTemplate(parsed);
+  const normalized = normalizeTemplate(parsed, { style: metadata.style });
 
   if (!normalized.ok) {
     return {
@@ -460,7 +460,7 @@ const prepareTemplate = (parsed, metadata = {}) => {
   };
 };
 
-const loadTemplate = (slug) => {
+const loadTemplate = (slug, options = {}) => {
   const normalizedSlug = String(slug || '').trim().toLowerCase();
 
   if (!normalizedSlug) {
@@ -496,6 +496,7 @@ const loadTemplate = (slug) => {
       slug: normalizedSlug,
       source: matchingDirectory.source,
       path: templatePath,
+      style: options.style,
     });
   } catch (error) {
     logger.error('Failed to load Discord template', {

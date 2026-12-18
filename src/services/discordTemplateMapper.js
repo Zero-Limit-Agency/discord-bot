@@ -3,9 +3,12 @@ const {
   PermissionFlagsBits,
 } = require('discord.js');
 
+const isVoiceLikeType = (type) => type === 'voice' || type === 'stage';
+
 const channelTypeMap = {
   text: ChannelType.GuildText,
   voice: ChannelType.GuildVoice,
+  stage: ChannelType.GuildStageVoice,
   announcement: ChannelType.GuildAnnouncement,
   forum: ChannelType.GuildForum,
 };
@@ -210,11 +213,11 @@ const validatePermissionList = (permissions, pathLabel, channelType, errors, war
       return;
     }
 
-    if (isChannelOverwrite && voiceOnlyPermissions.has(normalized) && channelType !== 'voice') {
+    if (isChannelOverwrite && voiceOnlyPermissions.has(normalized) && !isVoiceLikeType(channelType)) {
       warnings.push(`${pathLabel} uses voice permission "${normalized}" on ${channelType} channel.`);
     }
 
-    if (isChannelOverwrite && textOrForumPermissions.has(normalized) && channelType === 'voice') {
+    if (isChannelOverwrite && textOrForumPermissions.has(normalized) && isVoiceLikeType(channelType)) {
       warnings.push(`${pathLabel} uses text/forum permission "${normalized}" on voice channel.`);
     }
 
@@ -308,4 +311,5 @@ module.exports = {
   voiceOnlyPermissions,
   textOrForumPermissions,
   analyzeTemplateMapping,
+  isVoiceLikeType,
 };

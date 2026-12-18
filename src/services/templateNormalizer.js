@@ -1,3 +1,4 @@
+const { applyTemplateLayout } = require('./templateLayout');
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 const toCleanString = (value) => {
@@ -111,8 +112,8 @@ const normalizeChannel = (channel, index, categoryIds, warnings) => {
   return normalizedChannel;
 };
 
-const normalizeTemplate = (template) => {
-  if (!isPlainObject(template)) {
+const normalizeTemplate = (rawTemplate, options = {}) => {
+  if (!isPlainObject(rawTemplate)) {
     return {
       ok: false,
       normalizedTemplate: null,
@@ -122,7 +123,9 @@ const normalizeTemplate = (template) => {
     };
   }
 
-  const normalizationWarnings = [];
+  const layout = applyTemplateLayout(rawTemplate, options);
+  const template = layout.template;
+  const normalizationWarnings = [...layout.warnings];
   const normalizedTemplate = { ...template };
 
   if (normalizedTemplate.description === undefined || normalizedTemplate.description === null) {

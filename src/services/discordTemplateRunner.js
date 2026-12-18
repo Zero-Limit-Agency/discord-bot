@@ -369,7 +369,7 @@ const executeTemplateRunFromPlan = async (executionPlanResult, adapter, options 
 };
 
 const executeTemplateRun = async (slug, adapter, options = {}) => {
-  const executionPlanResult = buildExecutionPlan(slug);
+  const executionPlanResult = buildExecutionPlan(slug, { style: options.style });
 
   if (!executionPlanResult.ok) {
     return executionPlanResult;
@@ -378,9 +378,10 @@ const executeTemplateRun = async (slug, adapter, options = {}) => {
   return executeTemplateRunFromPlan(executionPlanResult, adapter, options);
 };
 
-const executeDryRun = async (slug, adapter = mockAdapter) => {
+const executeDryRun = async (slug, adapter = mockAdapter, options = {}) => {
   const result = await executeTemplateRun(slug, adapter, {
     mode: 'dry-run',
+    style: options.style,
     debugDirectoryPath: dryRunDebugDirectoryPath,
   });
 
