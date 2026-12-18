@@ -73,6 +73,7 @@ Stored in `templates/discord/`:
 - `agence-zero-limit`: agency server with a services showcase, private client space and private team area.
 - `communaute-gaming`: gaming community with game channels, voice rooms, a VIP zone and staff area.
 - `createur-contenu`: content creator server with video/live announcements, supporters backstage and moderation.
+- `boutique-en-ligne`: online shop with product showcase, promos, customer reviews, pre/after-sale support, a VIP space and a private team area.
 - `esport-team`: esport team with a private roster area.
 
 AI drafts from `/build` are saved in `templates/drafts/`.
