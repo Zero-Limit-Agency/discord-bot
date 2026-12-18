@@ -236,6 +236,7 @@ const createGuildSetupStatusEmbed = (record) => {
   }
 
   const bindings = record.bindings || {};
+  const features = record.features || {};
 
   return embed
     .setDescription(clip([
@@ -250,6 +251,8 @@ const createGuildSetupStatusEmbed = (record) => {
         `Statut du site : ${bindings.statusChannelId ? `<#${bindings.statusChannelId}>` : '—'}`,
         `Réseaux : ${bindings.socialsChannelId ? `<#${bindings.socialsChannelId}>` : '—'}`,
         `Staff : ${bindings.staffRoleIds?.length ? bindings.staffRoleIds.map((id) => `<@&${id}>`).join(' ') : '—'}`,
+        `Compteurs : ${features.counters?.length || 0} · Vocaux temporaires : ${features.tempVoiceHubs?.map((hub) => `<#${hub.channelId}>`).join(' ') || '—'}`,
+        `Tickets : ${features.ticketPanels?.map((panel) => `<#${panel.channelId}>`).join(' ') || '—'} · Menu de rôles : ${features.rolePanels?.map((panel) => `<#${panel.channelId}>`).join(' ') || '—'}`,
         '',
         'Les variables du .env restent prioritaires si elles sont renseignées.',
       ].join('\n')),

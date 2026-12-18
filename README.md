@@ -41,8 +41,8 @@ Environment variables always take priority over what the server builder saved.
 | Command | Who | What |
 | --- | --- | --- |
 | `/server templates` | Staff | List available templates. |
-| `/server preview template:` | Staff | Show the structure, roles and settings of a template and check it can be applied on this server. Changes nothing. |
-| `/server setup template: [reset] [rollback]` | Staff with Manage Server | Build the server (roles, categories, channels, permissions, messages, server settings) after a confirmation button. |
+| `/server preview template: [style]` | Staff | Show the structure, roles and settings of a template and check it can be applied on this server. Changes nothing. |
+| `/server setup template: [style] [reset] [rollback]` | Staff with Manage Server | Build the server (roles, categories, channels, permissions, messages, server settings) after a confirmation button. |
 | `/server status` | Staff | Show what was built on this server and which bot features are bound to it. |
 | `/build prompt: [file]` | Staff | Generate a draft template with AI (LM Studio). Drafts appear in `/server templates`. |
 | `/announce`, `/rules-post`, `/how-to-use-post`, `/links-post` | Staff | Post branded embeds. |
@@ -57,7 +57,7 @@ Staff commands are hidden by default to members without **Manage Server**. To gi
 1. Create an empty Discord server and invite the bot (see below). Discord no longer lets bots create servers themselves, so the bot configures a server you own.
 2. Drag the bot's role to the **top** of the role list (Server Settings → Roles). A bot can only manage roles below its own.
 3. Set `DISCORD_TEMPLATE_EXECUTION_ENABLED=true`.
-4. Run `/server preview template:agence-zero-limit`, then `/server setup template:agence-zero-limit reset:true`.
+4. Run `/server preview template:communaute-esport`, then `/server setup template:communaute-esport reset:true`. Add `style:` to change how every category and channel name looks.
 
 `reset:true` first deletes the default channels Discord creates with a new server. For safety it is refused when the server has more than 10 channels or any custom role, and it never deletes the channel where you typed the command.
 
@@ -67,6 +67,7 @@ Staff commands are hidden by default to members without **Manage Server**. To gi
 3. After you confirm, the bot creates roles → categories → channels (with their permission overwrites applied at creation, so private channels are never public), posts the template messages, then applies the server settings.
 4. If a role, category or channel creation fails, everything created by this run is deleted again (`rollback:false` keeps it). A failed message or setting is reported but does not cancel the build.
 5. The created IDs and the template `bindings` are saved in `DATA_DIR/guild-setups/<guildId>.json`. The welcome message, site status, social feeds and staff checks start using them right away.
+6. Ticket and role panels are posted, and counter channels get their first value.
 
 ### Official templates
 Stored in `templates/discord/`:
@@ -75,6 +76,7 @@ Stored in `templates/discord/`:
 - `createur-contenu`: content creator server with video/live announcements, supporters backstage and moderation.
 - `boutique-en-ligne`: online shop with product showcase, promos, customer reviews, pre/after-sale support, a VIP space and a private team area.
 - `esport-team`: esport team with a private roster area.
+- `communaute-esport`: big esport/community server: live statistics, site status, one pole per game, numbered Duo/Trio/Squad voice rooms, "create your channel" hub, tickets, role menu, stage for events, VIP, recruitment and staff areas (waiting room, offices, interviews).
 
 AI drafts from `/build` are saved in `templates/drafts/`.
 
@@ -125,11 +127,54 @@ AI drafts from `/build` are saved in `templates/drafts/`.
 ```
 
 Notes:
-- Channel types: `text`, `voice`, `announcement`, `forum`. Announcement and forum channels need a Community server; otherwise they are created as text channels with a warning.
+- Channel types: `text`, `voice`, `stage`, `announcement`, `forum`. Stage, announcement and forum channels need a Community server; otherwise stage becomes voice and the others become text, with a warning.
 - Channels inherit their category permissions. Their own `permissions` are merged on top (channel wins). Set `"syncWithCategory": false` to ignore the category.
 - References can use ids or names; names are resolved automatically.
 - Permission names are snake_case and accept common aliases (`manage_server`, `timeout_members`, `Manage Roles`, `ManageRoles`...). Full list: `src/services/discordTemplateMapper.js`.
 - Server-wide permissions (`administrator`, `kick_members`, `ban_members`, `moderate_members`, `manage_nicknames`, `view_audit_log`, `manage_guild`...) only work on roles and are dropped from channel overwrites.
+
+### Layout helpers
+These keys are expanded before validation, so a short template can describe a big server.
+
+**Naming styles.** Give categories and channels an `emoji` and a plain `name`; the style builds the final name. Items without an `emoji` key keep their exact name.
+```jsonc
+"style": "zla",                       // preset, or pass style: to /server setup
+"categoryStyle": "etoiles",           // optional fine-tuning
+"channelStyle": "crochets",
+"categories": [{ "id": "infos", "emoji": "📢", "name": "Informations" }],
+"channels":   [{ "id": "rules", "emoji": "📜", "name": "règles", "type": "text", "categoryId": "infos" }]
+```
+Presets: `zla` (`╭・📢 INFORMATIONS` / `📜・règles`), `pipe`, `point`, `etoiles` (`✦ • INFORMATIONS • ✦`), `arc` (`╭──╯ INFORMATIONS ╰──╮`), `pole` (`—— Informations ——` / `「📜」règles`), `crochet`, `crochets`, `arbre` (`┌ 📜┊règles`), `miroir`, `bandeau`, `simple`. Text channel names cannot contain spaces in Discord, so text channels use a compact variant of each style.
+
+**Numbered series.** `"count"` repeats a channel (max 50). `"numbering"`: `arabic` (default, `Duo 1`), `roman` (`Salle IV`), `superscript` (`Graph²`), `padded` (`Bureau 03`).
+```jsonc
+{ "id": "duo", "emoji": "👥", "name": "Duo", "type": "voice", "categoryId": "voice", "count": 10, "userLimit": 2 }
+```
+
+**Poles.** The same channels repeated for each item (max 15), each in its own category. `{name}`, `{NAME}`, `{key}` and `{emoji}` are replaced.
+```jsonc
+"poles": {
+  "items": [{ "name": "FPS", "emoji": "🎯" }, "MOBA"],
+  "category": { "name": "Pôle {name}" },
+  "channels": [
+    { "key": "chat", "emoji": "💬", "name": "chat-{key}", "type": "text" },
+    { "key": "vocal", "emoji": "🎧", "name": "{name}", "type": "voice", "count": 3, "userLimit": 5 }
+  ]
+}
+```
+
+**Special channels** (all created as locked voice channels nobody can join):
+- `{ "type": "separator" }`: a `━━━━━━━━━━━━━━` divider.
+- `{ "type": "counter", "counter": "members | online | voice | boosts", "name": "👥 Membres : {count}" }`: kept up to date by the bot (at most once every 6 minutes, Discord rate limit).
+- `{ "type": "status" }`: site status indicator, bound automatically as `statusChannelId` and renamed by the site status monitor.
+
+### Live features
+Add one of these keys to a channel:
+- `"tempVoice": { "name": "🎮 Salon de {user}", "userLimit": 5 }` on a voice channel: joining it creates a personal voice channel (the owner can rename, move and mute), deleted once empty.
+- `"ticketPanel": { "title", "description", "buttonLabel", "categoryId" }` on a text channel: posts a button that opens a private `ticket-0001` channel for the member and the staff roles. Opening and closing are logged in `bindings.logsChannelId`.
+- `"rolePanel": { "title", "description", "roles": ["role-id", ...] }` on a text channel: posts a menu to pick up to 25 roles. Roles with admin or moderation permissions are never given.
+
+The bot needs **Move Members** for temporary voice channels (Administrator covers it). The `GuildVoiceStates` intent is used; it is not privileged, nothing to enable in the Developer Portal.
 
 ## Invite The Bot
 1. Discord Developer Portal → your application → `OAuth2` → `URL Generator`.
@@ -153,4 +198,4 @@ Notes:
 ```bash
 npm run verify-safe
 ```
-Runs syntax checks and every offline verification script (template fixtures, execution, server builder, build pipeline guards). No Discord token or LM Studio is needed. `npm run verify-build-multi-briefs` needs a running LM Studio.
+Runs syntax checks and every offline verification script (template fixtures, execution, server builder, server features, build pipeline guards). No Discord token or LM Studio is needed. `npm run verify-build-multi-briefs` needs a running LM Studio.
