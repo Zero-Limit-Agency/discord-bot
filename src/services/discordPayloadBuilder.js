@@ -210,6 +210,7 @@ const buildChannelPayload = (channel, index, roleIds, warnings, errors, category
         : undefined,
       parent: channel.categoryId || undefined,
       counter: channel.counter || undefined,
+      separator: channel.separator || undefined,
       permissionOverwrites: mergeOverwrites(inheritedOverwrites, explicitOverwrites),
     },
   };

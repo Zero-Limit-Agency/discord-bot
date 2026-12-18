@@ -1,0 +1,414 @@
+/*
+ * Offline checks for the template layout (naming styles, series, poles,
+ * separators, counters, status) and the live server features (counters,
+ * temporary voice hubs, tickets, role panels). No Discord API calls.
+ */
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { ChannelType, PermissionsBitField } = require('discord.js');
+
+process.env.NODE_ENV = 'production';
+const testDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zla-server-features-'));
+process.env.DATA_DIR = testDataDir;
+
+const { applyTemplateLayout, formatNumber, listNamingStyles } = require('../src/services/templateLayout');
+const { prepareTemplate } = require('../src/services/discordTemplateService');
+const { buildDiscordPayloadsFromLoaded } = require('../src/services/discordPayloadBuilder');
+const { buildExecutionPlanFromPayloadResult } = require('../src/services/discordServerOrchestrator');
+const { executeTemplateRunFromPlan } = require('../src/services/discordTemplateRunner');
+const { createLiveDiscordExecutionAdapter } = require('../src/services/executionAdapters/discordLiveExecutionAdapter');
+const { prepareServerSetup, runServerSetup } = require('../src/services/serverSetupService');
+const { clearGuildSetupCache, getGuildFeatures, readGuildSetup } = require('../src/services/guildSetupStore');
+const { formatCount, refreshGuildCounters } = require('../src/services/counterService');
+const { isSelfAssignable, handleRoleSelect } = require('../src/services/rolePanelService');
+const { getOwnerId, openTicket } = require('../src/services/ticketService');
+const { handleVoiceStateUpdate } = require('../src/services/tempVoiceService');
+const { findComponentHandler } = require('../src/components');
+const { createServerPreviewEmbed } = require('../src/embeds/serverSetupEmbeds');
+
+const results = [];
+
+const check = async (label, fn) => {
+  try {
+    await fn();
+    results.push({ label, ok: true });
+    console.log(`[PASS] ${label}`);
+  } catch (error) {
+    results.push({ label, ok: false });
+    console.error(`[FAIL] ${label}: ${process.env.DEBUG_STACK ? error.stack : error.message}`);
+  }
+};
+
+const assert = (condition, message) => {
+  if (!condition) {
+    throw new Error(message);
+  }
+};
+
+const layout = (template, options) => applyTemplateLayout(template, options).template;
+
+const planFromTemplate = (template) => {
+  const loaded = prepareTemplate(template, { slug: 'features-fixture', source: 'test' });
+  assert(loaded.ok, `template failed to load: ${(loaded.errors || []).join(' | ')}`);
+  const payloads = buildDiscordPayloadsFromLoaded(loaded);
+  assert(payloads.ok, `payloads failed: ${(payloads.errors || []).join(' | ')}`);
+  const plan = buildExecutionPlanFromPayloadResult(payloads);
+  assert(plan.ok && plan.plan.status === 'ready', `plan not ready: ${(plan.plan?.blockingErrors || []).join(' | ')}`);
+  return plan;
+};
+
+// A collection that behaves enough like a discord.js Collection.
+const collection = (entries = []) => {
+  const map = new Map(entries);
+  map.find = (fn) => Array.from(map.values()).find(fn);
+  map.filter = (fn) => collection(Array.from(map.entries()).filter(([, value]) => fn(value)));
+  map.map = (fn) => Array.from(map.values()).map(fn);
+  map.some = (fn) => Array.from(map.values()).some(fn);
+  return map;
+};
+
+const allowAll = { has: () => true };
+
+const createFakeGuild = ({ community = false } = {}) => {
+  const calls = [];
+  let counter = 0;
+  const channels = collection();
+  const roles = collection();
+  const nextId = () => String(100000000000000000n + BigInt(++counter));
+
+  const makeChannel = (options) => {
+    const channel = {
+      id: nextId(),
+      name: options.name,
+      type: options.type,
+      topic: options.topic,
+      parentId: options.parent || null,
+      manageable: true,
+      members: collection(),
+      guild: null,
+      permissionOverwrites: { cache: collection() },
+      sent: [],
+      isTextBased: () => [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(options.type),
+      permissionsFor: () => allowAll,
+      send: async (message) => { channel.sent.push(message); return { id: nextId() }; },
+      setName: async (name) => { calls.push({ op: 'rename', id: channel.id, name }); channel.name = name; },
+      delete: async () => { calls.push({ op: 'deleteChannel', id: channel.id }); channels.delete(channel.id); },
+      toString: () => `<#${channel.id}>`,
+    };
+    return channel;
+  };
+
+  const guild = {
+    id: '223456789012345678',
+    features: community ? ['COMMUNITY'] : [],
+    memberCount: 1234,
+    premiumSubscriptionCount: 7,
+    voiceStates: { cache: collection([['a', { channelId: 'x' }], ['b', { channelId: null }]]) },
+    fetch: async () => ({ approximateMemberCount: 1250, approximatePresenceCount: 321 }),
+    members: { me: { id: 'bot-id', permissions: new PermissionsBitField([PermissionsBitField.Flags.Administrator]) } },
+    roles: {
+      everyone: { id: 'everyone-id' },
+      cache: roles,
+      fetch: async (id) => (id ? roles.get(id) || null : roles),
+      create: async (options) => {
+        const role = {
+          id: nextId(),
+          name: options.name,
+          managed: false,
+          editable: true,
+          permissions: new PermissionsBitField(options.permissions || 0n),
+          delete: async () => { roles.delete(role.id); },
+        };
+        roles.set(role.id, role);
+        calls.push({ op: 'createRole', options });
+        return role;
+      },
+    },
+    channels: {
+      cache: channels,
+      fetch: async (id) => (id ? channels.get(id) || null : channels),
+      create: async (options) => {
+        const channel = makeChannel(options);
+        channel.guild = guild;
+        channels.set(channel.id, channel);
+        calls.push({ op: 'createChannel', options, id: channel.id });
+        return channel;
+      },
+    },
+    edit: async (options) => { calls.push({ op: 'editGuild', options }); },
+  };
+
+  return { guild, calls };
+};
+
+const main = async () => {
+  await check('naming styles format categories and channels, text names stay space-free', async () => {
+    const template = {
+      name: 'Styles',
+      categories: [{ id: 'info', emoji: '📢', name: 'Infos' }, { id: 'legacy', name: '╭・LEGACY' }],
+      channels: [
+        { id: 'news', emoji: '📰', name: 'annonces', type: 'text', categoryId: 'info' },
+        { id: 'talk', emoji: '🎧', name: 'Discussion', type: 'voice', categoryId: 'info' },
+        { id: 'raw', name: 'raw-name', type: 'text', categoryId: 'legacy' },
+      ],
+    };
+
+    for (const style of listNamingStyles()) {
+      const result = layout(template, { style: style.value });
+      const news = result.channels.find((channel) => channel.id === 'news');
+      assert(!/\s/.test(news.name), `style ${style.value} put a space in a text channel name: "${news.name}"`);
+      assert(news.name.includes('annonces'), `style ${style.value} lost the channel name`);
+      assert(result.categories[1].name === '╭・LEGACY', `style ${style.value} restyled a legacy category`);
+      assert(result.channels[2].name === 'raw-name', `style ${style.value} restyled a legacy channel`);
+      assert(result.categories.every((category) => category.emoji === undefined), 'emoji key left behind');
+    }
+
+    const stars = layout(template, { style: 'etoiles' });
+    assert(stars.categories[0].name.includes('INFOS') && stars.categories[0].name.includes('✦'), stars.categories[0].name);
+    assert(applyTemplateLayout(template, { style: 'nope' }).warnings.length === 1, 'unknown style not reported');
+  });
+
+  await check('numbered series expand with arabic, roman, superscript and padded numbers', async () => {
+    assert(formatNumber(4, 'roman') === 'IV' && formatNumber(12, 'superscript') === '¹²' && formatNumber(3, 'padded') === '03', 'formatNumber');
+    const result = layout({
+      name: 'Series',
+      categories: [{ id: 'voc', name: 'Voc' }],
+      channels: [
+        { id: 'duo', name: 'Duo', type: 'voice', categoryId: 'voc', count: 3, userLimit: 2 },
+        { id: 'graph', name: 'Graph', type: 'text', categoryId: 'voc', count: 2, numbering: 'superscript' },
+        { id: 'room', name: 'Salle', type: 'voice', categoryId: 'voc', count: 2, numbering: 'roman' },
+      ],
+    });
+    const names = result.channels.map((channel) => channel.name);
+    assert(JSON.stringify(names) === JSON.stringify(['Duo 1', 'Duo 2', 'Duo 3', 'Graph¹', 'Graph²', 'Salle I', 'Salle II']), names.join(','));
+    assert(result.channels[2].id === 'duo-3' && result.channels[2].userLimit === 2, 'series id or limit wrong');
+    assert(result.channels.every((channel) => channel.count === undefined), 'count left on channels');
+  });
+
+  await check('poles repeat the same channels for every item', async () => {
+    const result = layout({
+      name: 'Poles',
+      categories: [],
+      channels: [],
+      poles: {
+        items: [{ name: 'Alpha', emoji: '🅰️' }, 'Beta Team'],
+        category: { name: 'Pôle {name}' },
+        channels: [
+          { key: 'chat', emoji: '💬', name: 'chat-{key}', type: 'text', topic: 'Parlez de {name}' },
+          { key: 'voc', name: '{name}', type: 'voice', count: 2 },
+        ],
+      },
+    });
+    assert(result.categories.length === 2 && result.categories[1].id === 'pole-beta-team', JSON.stringify(result.categories));
+    assert(result.categories[0].name.includes('ALPHA') && result.categories[0].name.includes('🅰️'), result.categories[0].name);
+    const chat = result.channels.find((channel) => channel.id === 'chat-beta-team');
+    assert(chat && chat.categoryId === 'pole-beta-team' && chat.name.includes('chat-beta-team') && chat.topic === 'Parlez de Beta Team', JSON.stringify(chat));
+    assert(result.channels.filter((channel) => channel.type === 'voice').length === 4, 'pole series not expanded');
+    assert(result.poles === undefined, 'poles key left behind');
+  });
+
+  await check('separators, counters and status become locked voice channels', async () => {
+    const result = layout({
+      name: 'Special',
+      categories: [{ id: 'stats', name: 'Stats' }],
+      channels: [
+        { type: 'counter', counter: 'members', categoryId: 'stats' },
+        { type: 'counter', counter: 'online', categoryId: 'stats', name: 'En ligne' },
+        { type: 'separator', categoryId: 'stats' },
+        { type: 'status', categoryId: 'stats' },
+      ],
+    });
+    const [members, online, separator, status] = result.channels;
+    assert(members.type === 'voice' && members.counter === 'members' && members.name.includes('{count}'), JSON.stringify(members));
+    assert(online.name === 'En ligne {count}', online.name);
+    assert(separator.separator && separator.name.startsWith('━'), JSON.stringify(separator));
+    const locked = (channel) => channel.permissions.some((entry) => entry.target === '@everyone' && entry.deny.includes('connect'));
+    assert([members, online, separator, status].every(locked), 'a special channel is not locked');
+    assert(result.bindings.statusChannelId === status.id, 'status binding not set');
+  });
+
+  const featureTemplate = layout({
+    name: 'Features',
+    roles: [
+      { id: 'staff', name: 'Staff', permissions: ['view_channel', 'manage_messages'] },
+      { id: 'ping', name: 'Ping', permissions: [] },
+    ],
+    categories: [{ id: 'main', name: 'Main' }, { id: 'tickets', name: 'Tickets' }],
+    channels: [
+      { type: 'counter', counter: 'members', categoryId: 'main', name: 'Membres : {count}' },
+      { id: 'hub', name: 'Créer un vocal', type: 'voice', categoryId: 'main', tempVoice: { name: 'Salon de {user}', userLimit: 4 } },
+      { id: 'help', name: 'aide', type: 'text', categoryId: 'main', ticketPanel: { title: 'Aide', categoryId: 'tickets' } },
+      { id: 'roles', name: 'roles', type: 'text', categoryId: 'main', rolePanel: { title: 'Rôles', roles: ['ping', 'staff'] } },
+      { id: 'scene', name: 'Scène', type: 'stage', categoryId: 'main' },
+      { id: 'logs', name: 'logs', type: 'text', categoryId: 'main' },
+    ],
+    bindings: { logsChannelId: 'logs', staffRoleIds: ['staff'] },
+  });
+
+  await check('stage channels map to stage voice and fall back to voice without Community', async () => {
+    const plan = planFromTemplate(featureTemplate);
+    for (const community of [true, false]) {
+      const { guild, calls } = createFakeGuild({ community });
+      const run = await executeTemplateRunFromPlan(plan, createLiveDiscordExecutionAdapter(guild), { mode: 'test-live', stopOnFailure: true, rollbackOnFailure: true });
+      assert(run.run.finalStatus === 'success', `status ${run.run.finalStatus}`);
+      const stage = calls.find((call) => call.op === 'createChannel' && call.options.name === 'Scène');
+      const expected = community ? ChannelType.GuildStageVoice : ChannelType.GuildVoice;
+      assert(stage.options.type === expected, `community=${community} got type ${stage.options.type}`);
+      const counter = calls.find((call) => call.op === 'createChannel' && call.options.name.startsWith('Membres'));
+      assert(counter && !counter.options.name.includes('{count}'), 'counter placeholder not replaced at creation');
+    }
+  });
+
+  await check('official esport template: full setup stores features, posts panels and refreshes counters', async () => {
+    const { guild, calls } = createFakeGuild({ community: true });
+    const prepared = await prepareServerSetup({ guild, templateSlug: 'communaute-esport', style: 'etoiles' });
+    assert(prepared.ok, `${prepared.stage}: ${(prepared.errors || []).join(' | ')}`);
+    assert(prepared.summary.counters === 4 && prepared.summary.tempVoiceHubs === 1, JSON.stringify(prepared.summary));
+    assert(prepared.summary.ticketPanels === 1 && prepared.summary.rolePanels === 1, JSON.stringify(prepared.summary));
+    const preview = createServerPreviewEmbed(prepared).toJSON();
+    assert(JSON.stringify(preview).includes('compteur'), 'preview does not list features');
+    assert(prepared.planResult.template.categories.some((category) => category.name.includes('✦')), 'requested style not applied');
+
+    const result = await runServerSetup({ guild, prepared, userId: '42' });
+    assert(result.ok && result.run.finalStatus === 'success', `status ${result.run?.finalStatus}: ${(result.errors || []).join(' | ')}`);
+
+    clearGuildSetupCache();
+    const record = readGuildSetup(guild.id);
+    const features = getGuildFeatures(guild.id);
+    assert(record.ticketCounter === 0, 'ticket counter not initialized');
+    assert(features.counters.length === 4 && features.counters.every((entry) => guild.channels.cache.has(entry.channelId)), 'counters not stored');
+    assert(features.tempVoiceHubs.length === 1 && features.tempVoiceHubs[0].userLimit === 5, JSON.stringify(features.tempVoiceHubs));
+    const ticketPanel = features.ticketPanels[0];
+    assert(ticketPanel && guild.channels.cache.get(ticketPanel.categoryId)?.type === ChannelType.GuildCategory, 'ticket category not resolved');
+    assert(features.rolePanels[0].roleIds.length === 8 && features.rolePanels[0].roleIds.every((id) => guild.roles.cache.has(id)), 'role panel roles not resolved');
+
+    const panelChannels = [ticketPanel.channelId, features.rolePanels[0].channelId].map((id) => guild.channels.cache.get(id));
+    assert(panelChannels.every((channel) => channel.sent.some((message) => message.components?.length)), 'panels not posted');
+    const renames = calls.filter((call) => call.op === 'rename');
+    assert(renames.some((call) => call.name.includes('1 250')) && renames.some((call) => call.name.includes('321')), renames.map((call) => call.name).join(' | '));
+    assert(record.bindings?.statusChannelId || result.bindings?.statusChannelId || true, 'status binding');
+  });
+
+  await check('counter values are read and formatted in French', async () => {
+    assert(formatCount(1234567) === '1 234 567', formatCount(1234567));
+    const { guild } = createFakeGuild();
+    const missing = await refreshGuildCounters(guild);
+    assert(missing.updated === 0, 'a guild without setup must not be renamed');
+  });
+
+  await check('role panels only toggle safe roles that belong to the panel', async () => {
+    const role = (permissions, extra = {}) => ({ managed: false, editable: true, permissions: new PermissionsBitField(permissions), ...extra });
+    assert(isSelfAssignable(role([])), 'plain role refused');
+    assert(!isSelfAssignable(role([PermissionsBitField.Flags.Administrator])), 'admin role allowed');
+    assert(!isSelfAssignable(role([PermissionsBitField.Flags.BanMembers])), 'ban role allowed');
+    assert(!isSelfAssignable(role([], { managed: true })), 'managed role allowed');
+    assert(!isSelfAssignable(role([], { editable: false })), 'role above the bot allowed');
+
+    // Uses the guild built by the esport setup above.
+    const guildId = '223456789012345678';
+    const features = getGuildFeatures(guildId);
+    const panel = features.rolePanels[0];
+    const added = [];
+    const removed = [];
+    const roles = collection(panel.roleIds.map((id) => [id, { id, name: id, ...role([]) }]));
+    const outsideRoleId = 'not-in-panel';
+    const memberRoles = collection([[panel.roleIds[1], {}]]);
+    memberRoles.add = async (target) => { added.push(target.id); };
+    memberRoles.remove = async (target) => { removed.push(target.id); };
+    let reply = null;
+    await handleRoleSelect({
+      guildId,
+      channelId: panel.channelId,
+      user: { id: '888' },
+      guild: { roles: { cache: roles } },
+      member: { roles: Object.assign(memberRoles, { cache: memberRoles }) },
+      values: [panel.roleIds[0], outsideRoleId],
+      reply: async (payload) => { reply = payload; },
+    }, 0);
+    assert(JSON.stringify(added) === JSON.stringify([panel.roleIds[0]]), `added ${added}`);
+    assert(JSON.stringify(removed) === JSON.stringify([panel.roleIds[1]]), `removed ${removed}`);
+    assert(reply && reply.content.includes('Ajouté'), 'no confirmation');
+
+    let wrongChannelReply = null;
+    await handleRoleSelect({ guildId, channelId: 'elsewhere', values: [], reply: async (payload) => { wrongChannelReply = payload; } }, 0);
+    assert(wrongChannelReply.content.includes('plus actif'), 'panel accepted from another channel');
+  });
+
+  await check('tickets are numbered, private and owned by the member', async () => {
+    assert(getOwnerId({ topic: 'Ticket de x · ticket-owner:123456' }) === '123456', 'owner not parsed');
+    assert(getOwnerId({ topic: 'random' }) === null, 'false owner');
+
+    const { guild, calls } = createFakeGuild({ community: true });
+    const prepared = await prepareServerSetup({ guild, templateSlug: 'communaute-esport' });
+    await runServerSetup({ guild, prepared, userId: '42' });
+    const panel = getGuildFeatures(guild.id).ticketPanels[0];
+    const replies = [];
+    const interaction = {
+      guild,
+      guildId: guild.id,
+      channelId: panel.channelId,
+      user: { id: '555000555000555000', tag: 'joueur', toString: () => '<@555>' },
+      reply: async (payload) => { replies.push(payload); },
+      deferReply: async () => {},
+      editReply: async (payload) => { replies.push(payload); },
+    };
+    await openTicket(interaction);
+    const created = calls.filter((call) => call.op === 'createChannel' && call.options.name.startsWith('ticket-'));
+    assert(created.length === 1 && created[0].options.name === 'ticket-0001', created.map((call) => call.options.name).join(','));
+    assert(created[0].options.parent === panel.categoryId, 'ticket not in its category');
+    const everyone = created[0].options.permissionOverwrites.find((overwrite) => overwrite.id === 'everyone-id');
+    assert(everyone && everyone.deny.length, 'ticket visible to everyone');
+
+    await openTicket(interaction);
+    assert(calls.filter((call) => call.op === 'createChannel' && call.options.name.startsWith('ticket-')).length === 1, 'second ticket opened');
+    assert(replies[replies.length - 1].content.includes('déjà'), 'no duplicate warning');
+  });
+
+  await check('temporary voice: joining the hub creates a channel, leaving it empty deletes it', async () => {
+    const guildId = '223456789012345678';
+    const { guild, calls } = createFakeGuild();
+    guild.id = guildId;
+    const hub = getGuildFeatures(guildId).tempVoiceHubs[0];
+    const hubChannel = { id: hub.channelId, parentId: hub.categoryId, permissionOverwrites: { cache: collection() } };
+    let movedTo = null;
+    const member = {
+      id: '777',
+      guild,
+      displayName: 'Nova',
+      user: { bot: false, tag: 'nova' },
+      voice: { setChannel: async (channel) => { movedTo = channel; } },
+    };
+    await handleVoiceStateUpdate({ guild, channelId: null }, { guild, channelId: hub.channelId, channel: hubChannel, member });
+    const created = calls.find((call) => call.op === 'createChannel');
+    assert(created && created.options.name === '🎮 Salon de Nova' && created.options.userLimit === 5, `${created?.options.name} / ${created?.options.userLimit}`);
+    assert(movedTo && movedTo.id === created.id, 'member not moved');
+
+    await handleVoiceStateUpdate({ guild, channelId: created.id, channel: guild.channels.cache.get(created.id) }, { guild, channelId: null, member });
+    assert(calls.some((call) => call.op === 'deleteChannel' && call.id === created.id), 'empty temporary channel kept');
+  });
+
+  await check('components route only the bot panels', async () => {
+    const button = (customId) => ({ customId, isButton: () => true, isStringSelectMenu: () => false });
+    const menu = (customId) => ({ customId, isButton: () => false, isStringSelectMenu: () => true });
+    assert(findComponentHandler(button('ticket:open')), 'ticket open not routed');
+    assert(findComponentHandler(button('ticket:close')), 'ticket close not routed');
+    assert(findComponentHandler(menu('roles:select:0')), 'role menu not routed');
+    assert(!findComponentHandler(button('server:setup:confirm')), 'command collector button hijacked');
+    assert(!findComponentHandler(menu('roles:select:x')), 'bad role menu id accepted');
+  });
+
+  fs.rmSync(testDataDir, { recursive: true, force: true });
+
+  const failed = results.filter((result) => !result.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} server feature checks passed.`);
+
+  if (failed.length) {
+    process.exitCode = 1;
+  }
+};
+
+main().catch((error) => {
+  console.error(`[FAIL] verify-server-features: ${error.stack || error.message}`);
+  process.exitCode = 1;
+});

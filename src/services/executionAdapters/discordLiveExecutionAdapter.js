@@ -113,7 +113,10 @@ const validateLiveExecutionPreflight = async (guild, executionPlanResult, prefli
   const steps = plan.phases.flatMap((phase) => phase.steps || []);
   const roleNames = steps.filter((step) => step.action === 'create_role').map((step) => step.payload?.name);
   const categoryNames = steps.filter((step) => step.action === 'create_category').map((step) => step.payload?.name);
-  const channelNames = steps.filter((step) => step.action === 'create_channel').map((step) => step.payload?.name);
+  // Separators share the same name on purpose, so they are left out of the name checks.
+  const channelNames = steps
+    .filter((step) => step.action === 'create_channel' && !step.payload?.separator)
+    .map((step) => step.payload?.name);
   const existingRoles = new Set(Array.from(guild.roles.cache.values()).map((role) => normalizeName(role?.name)).filter(Boolean));
   const remainingChannels = Array.from(guild.channels.cache.values())
     .filter((channel) => channel && !ignoredChannelIds.has(channel.id));

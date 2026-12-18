@@ -1,0 +1,162 @@
+{
+  "name": "Communauté Esport",
+  "description": "Grand serveur esport et communauté : statistiques en direct, pôles par jeu, vocaux Duo/Trio/Squad, vocaux temporaires, tickets, choix des rôles, scène événements et espace staff.",
+  "style": "zla",
+  "roles": [
+    { "id": "fondateur", "name": "Fondateur", "color": "#5A0F24", "hoist": true, "mentionable": false, "permissions": ["administrator"] },
+    { "id": "admin", "name": "Admin", "color": "#7A1632", "hoist": true, "mentionable": false, "permissions": ["view_channel", "manage_guild", "manage_roles", "manage_channels", "manage_events", "view_audit_log", "kick_members", "ban_members", "moderate_members", "manage_nicknames", "manage_messages", "manage_threads", "mention_everyone", "move_members", "mute_members", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
+    { "id": "modo", "name": "Modérateur", "color": "#A63A58", "hoist": true, "mentionable": true, "permissions": ["view_channel", "moderate_members", "kick_members", "manage_messages", "manage_threads", "manage_nicknames", "move_members", "mute_members", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
+    { "id": "support", "name": "Support", "color": "#B8506E", "hoist": true, "mentionable": true, "permissions": ["view_channel", "manage_messages", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
+    { "id": "recruteur", "name": "Recruteur", "color": "#C76A86", "hoist": false, "mentionable": true, "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
+    { "id": "joueur-pro", "name": "Joueur Pro", "color": "#D4AF37", "hoist": true, "mentionable": true, "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
+    { "id": "createur", "name": "Créateur", "color": "#9B59B6", "hoist": true, "mentionable": true, "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
+    { "id": "vip", "name": "VIP", "color": "#E0B0C0", "hoist": true, "mentionable": false, "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
+    { "id": "membre", "name": "Membre", "color": "#8E8E93", "hoist": false, "mentionable": false, "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions", "use_external_emojis"] },
+    { "id": "notif-annonces", "name": "🔔 Annonces", "color": "#4A4A4F", "hoist": false, "mentionable": true, "permissions": [] },
+    { "id": "notif-events", "name": "🎉 Événements", "color": "#4A4A4F", "hoist": false, "mentionable": true, "permissions": [] },
+    { "id": "notif-matchs", "name": "⚔️ Matchs", "color": "#4A4A4F", "hoist": false, "mentionable": true, "permissions": [] },
+    { "id": "notif-lives", "name": "🔴 Lives", "color": "#4A4A4F", "hoist": false, "mentionable": true, "permissions": [] },
+    { "id": "jeu-fps", "name": "🎯 FPS", "color": "#4A4A4F", "hoist": false, "mentionable": true, "permissions": [] },
+    { "id": "jeu-battle-royale", "name": "🪂 Battle Royale", "color": "#4A4A4F", "hoist": false, "mentionable": true, "permissions": [] },
+    { "id": "jeu-moba", "name": "🛡️ MOBA", "color": "#4A4A4F", "hoist": false, "mentionable": true, "permissions": [] },
+    { "id": "jeu-sport", "name": "⚽ Jeux de sport", "color": "#4A4A4F", "hoist": false, "mentionable": true, "permissions": [] }
+  ],
+  "categories": [
+    { "id": "stats", "emoji": "📊", "name": "Statistiques", "permissions": [
+      { "target": "@everyone", "allow": ["view_channel"], "deny": ["connect", "send_messages"] }
+    ] },
+    { "id": "accueil", "emoji": "🏠", "name": "Accueil", "permissions": [
+      { "target": "@everyone", "allow": ["view_channel", "read_message_history"], "deny": ["send_messages", "create_public_threads", "create_private_threads"] },
+      { "target": "admin", "allow": ["send_messages"] }
+    ] },
+    { "id": "communaute", "emoji": "💬", "name": "Communauté" },
+    { "id": "support", "emoji": "🎫", "name": "Support" },
+    { "id": "tickets", "emoji": "📨", "name": "Tickets", "permissions": [
+      { "target": "@everyone", "deny": ["view_channel"] },
+      { "target": "support", "allow": ["view_channel", "send_messages", "read_message_history"] },
+      { "target": "modo", "allow": ["view_channel", "send_messages", "read_message_history"] }
+    ] },
+    { "id": "vocaux", "emoji": "🔊", "name": "Vocaux" },
+    { "id": "evenements", "emoji": "🎉", "name": "Événements" },
+    { "id": "vip", "emoji": "💎", "name": "Espace VIP", "permissions": [
+      { "target": "@everyone", "deny": ["view_channel"] },
+      { "target": "vip", "allow": ["view_channel"] },
+      { "target": "joueur-pro", "allow": ["view_channel"] },
+      { "target": "createur", "allow": ["view_channel"] }
+    ] },
+    { "id": "recrutement", "emoji": "📋", "name": "Recrutement" },
+    { "id": "staff", "emoji": "🛡️", "name": "Staff", "permissions": [
+      { "target": "@everyone", "deny": ["view_channel"] },
+      { "target": "admin", "allow": ["view_channel"] },
+      { "target": "modo", "allow": ["view_channel"] },
+      { "target": "support", "allow": ["view_channel"] },
+      { "target": "recruteur", "allow": ["view_channel"] }
+    ] }
+  ],
+  "poles": {
+    "items": [
+      { "name": "FPS", "emoji": "🎯", "key": "fps" },
+      { "name": "Battle Royale", "emoji": "🪂", "key": "battle-royale" },
+      { "name": "MOBA", "emoji": "🛡️", "key": "moba" },
+      { "name": "Jeux de sport", "emoji": "⚽", "key": "sport" }
+    ],
+    "category": { "name": "Pôle {name}" },
+    "channels": [
+      { "key": "infos", "emoji": "📢", "name": "infos-{key}", "type": "text", "topic": "Annonces et résultats du pôle {name}.", "permissions": [
+        { "target": "@everyone", "deny": ["send_messages"] },
+        { "target": "admin", "allow": ["send_messages"] }
+      ] },
+      { "key": "chat", "emoji": "💬", "name": "chat-{key}", "type": "text", "topic": "Discussion autour du pôle {name}." },
+      { "key": "lfg", "emoji": "🔎", "name": "recherche-{key}", "type": "text", "topic": "Trouve des coéquipiers pour {name}.", "slowmode": 30 },
+      { "key": "vocal", "emoji": "🎧", "name": "{name}", "type": "voice", "count": 3, "userLimit": 5 }
+    ]
+  },
+  "channels": [
+    { "type": "counter", "counter": "members", "categoryId": "stats", "name": "👥 Membres : {count}" },
+    { "type": "counter", "counter": "online", "categoryId": "stats", "name": "🟢 En ligne : {count}" },
+    { "type": "counter", "counter": "voice", "categoryId": "stats", "name": "🔊 En vocal : {count}" },
+    { "type": "counter", "counter": "boosts", "categoryId": "stats", "name": "🚀 Boosts : {count}" },
+    { "type": "status", "categoryId": "stats" },
+
+    { "id": "bienvenue", "emoji": "👋", "name": "bienvenue", "type": "text", "categoryId": "accueil", "topic": "Bienvenue sur le serveur !" },
+    { "id": "regles", "emoji": "📜", "name": "règles", "type": "text", "categoryId": "accueil", "topic": "À lire avant tout." },
+    { "id": "annonces", "emoji": "📣", "name": "annonces", "type": "announcement", "categoryId": "accueil", "topic": "Les annonces officielles." },
+    { "id": "roles", "emoji": "🎭", "name": "rôles", "type": "text", "categoryId": "accueil", "topic": "Choisis tes notifications et tes jeux.", "rolePanel": {
+      "title": "Choisis tes rôles",
+      "description": "Sélectionne les notifications et les jeux qui t'intéressent. Tu peux changer ton choix à tout moment.",
+      "roles": ["notif-annonces", "notif-events", "notif-matchs", "notif-lives", "jeu-fps", "jeu-battle-royale", "jeu-moba", "jeu-sport"]
+    } },
+    { "id": "reseaux", "emoji": "🌐", "name": "réseaux", "type": "text", "categoryId": "accueil", "topic": "Tous nos réseaux sociaux." },
+    { "id": "partenaires", "emoji": "🤝", "name": "partenaires", "type": "text", "categoryId": "accueil", "topic": "Nos partenaires." },
+
+    { "id": "general", "emoji": "💬", "name": "général", "type": "text", "categoryId": "communaute", "topic": "Discussion libre." },
+    { "id": "medias", "emoji": "📸", "name": "médias", "type": "text", "categoryId": "communaute", "topic": "Clips, captures et memes." },
+    { "id": "presentations", "emoji": "🙋", "name": "présentations", "type": "text", "categoryId": "communaute", "topic": "Présente-toi à la communauté.", "slowmode": 60 },
+    { "id": "suggestions", "emoji": "💡", "name": "suggestions", "type": "forum", "categoryId": "communaute", "topic": "Une idée pour le serveur ? Propose-la ici." },
+    { "id": "commandes-bot", "emoji": "🤖", "name": "commandes", "type": "text", "categoryId": "communaute", "topic": "Commandes des bots." },
+
+    { "id": "aide", "emoji": "❓", "name": "aide", "type": "text", "categoryId": "support", "topic": "Besoin d'aide ? Ouvre un ticket juste en dessous.", "ticketPanel": {
+      "title": "Besoin d'aide ?",
+      "description": "Clique sur le bouton pour ouvrir un ticket privé avec l'équipe. Un membre du staff te répondra au plus vite.",
+      "buttonLabel": "Ouvrir un ticket",
+      "categoryId": "tickets"
+    } },
+    { "id": "faq", "emoji": "📚", "name": "faq", "type": "text", "categoryId": "support", "topic": "Les questions fréquentes." },
+    { "id": "bugs", "emoji": "🐞", "name": "bugs", "type": "forum", "categoryId": "support", "topic": "Signale un bug du serveur ou du bot." },
+
+    { "id": "creer-vocal", "emoji": "➕", "name": "Créer un vocal", "type": "voice", "categoryId": "vocaux", "tempVoice": { "name": "🎮 Salon de {user}", "userLimit": 5 } },
+    { "type": "separator", "categoryId": "vocaux" },
+    { "id": "detente", "emoji": "☕", "name": "Détente", "type": "voice", "categoryId": "vocaux", "count": 3, "numbering": "superscript" },
+    { "id": "duo", "emoji": "👥", "name": "Duo", "type": "voice", "categoryId": "vocaux", "count": 5, "userLimit": 2 },
+    { "id": "trio", "emoji": "👥", "name": "Trio", "type": "voice", "categoryId": "vocaux", "count": 4, "userLimit": 3 },
+    { "id": "squad", "emoji": "👥", "name": "Squad", "type": "voice", "categoryId": "vocaux", "count": 4, "userLimit": 4 },
+    { "type": "separator", "categoryId": "vocaux" },
+    { "id": "afk", "emoji": "💤", "name": "AFK", "type": "voice", "categoryId": "vocaux" },
+
+    { "id": "agenda", "emoji": "🗓️", "name": "agenda", "type": "text", "categoryId": "evenements", "topic": "Tournois, soirées et lives à venir.", "permissions": [
+      { "target": "@everyone", "deny": ["send_messages"] },
+      { "target": "admin", "allow": ["send_messages"] }
+    ] },
+    { "id": "tournois", "emoji": "🏆", "name": "tournois", "type": "text", "categoryId": "evenements", "topic": "Inscriptions et brackets des tournois." },
+    { "id": "scene", "emoji": "🎙️", "name": "Scène", "type": "stage", "categoryId": "evenements", "topic": "Conférences, annonces en direct et watch parties." },
+
+    { "id": "vip-chat", "emoji": "💎", "name": "vip-chat", "type": "text", "categoryId": "vip", "topic": "Espace réservé aux VIP, joueurs pro et créateurs." },
+    { "id": "vip-vocal", "emoji": "💎", "name": "VIP", "type": "voice", "categoryId": "vip" },
+
+    { "id": "recrutement-infos", "emoji": "📌", "name": "postes-ouverts", "type": "text", "categoryId": "recrutement", "topic": "Les postes ouverts dans l'équipe.", "permissions": [
+      { "target": "@everyone", "deny": ["send_messages"] },
+      { "target": "recruteur", "allow": ["send_messages"] }
+    ] },
+    { "id": "candidatures", "emoji": "📝", "name": "candidatures", "type": "forum", "categoryId": "recrutement", "topic": "Un post par candidature : jeu, rang, disponibilités." },
+
+    { "id": "staff-chat", "emoji": "🛡️", "name": "staff-chat", "type": "text", "categoryId": "staff", "topic": "Discussion interne." },
+    { "id": "logs", "emoji": "📁", "name": "logs", "type": "text", "categoryId": "staff", "topic": "Journal du bot (tickets, setup)." },
+    { "id": "salle-attente", "emoji": "⏳", "name": "Salle d'attente", "type": "voice", "categoryId": "staff", "userLimit": 5, "permissions": [
+      { "target": "@everyone", "allow": ["view_channel", "connect"], "deny": ["speak"] },
+      { "target": "modo", "allow": ["speak", "move_members"] }
+    ] },
+    { "id": "bureau", "emoji": "🚪", "name": "Bureau", "type": "voice", "categoryId": "staff", "count": 2, "userLimit": 3 },
+    { "id": "entretien", "emoji": "🤝", "name": "Entretien", "type": "voice", "categoryId": "staff", "userLimit": 2 }
+  ],
+  "welcomeEmbeds": [
+    { "channelId": "bienvenue", "title": "Bienvenue dans la communauté", "description": "Lis les règles, choisis tes rôles dans le salon dédié puis rejoins un vocal pour jouer avec nous.", "color": "#7A1632" },
+    { "channelId": "regles", "title": "Règles du serveur", "description": "1. Respect et fair-play, en jeu comme sur le serveur.\n2. Pas de triche, de spam ni de pub sans accord du staff.\n3. Chaque salon a son sujet.\n4. Pas de contenu choquant ou illégal.\n5. Un souci ? Ouvre un ticket dans le support.\n6. Le staff a le dernier mot.", "color": "#7A1632" }
+  ],
+  "onboardingChannelId": "bienvenue",
+  "settings": {
+    "verificationLevel": "medium",
+    "explicitContentFilter": "all_members",
+    "defaultNotifications": "only_mentions",
+    "systemChannelId": "bienvenue",
+    "afkChannelId": "afk",
+    "afkTimeout": 900,
+    "rulesChannelId": "regles",
+    "publicUpdatesChannelId": "logs"
+  },
+  "bindings": {
+    "welcomeChannelId": "bienvenue",
+    "socialsChannelId": "reseaux",
+    "logsChannelId": "logs",
+    "staffRoleIds": ["admin", "modo", "support"]
+  }
+}

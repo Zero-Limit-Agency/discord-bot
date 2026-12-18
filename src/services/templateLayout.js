@@ -133,10 +133,10 @@ const formatNumber = (value, numbering) => {
 
 const lockConnectForEveryone = (permissions) => {
   const list = Array.isArray(permissions) ? [...permissions] : [];
-  const everyone = list.findIndex((entry) => isPlainObject(entry) && cleanString(entry.roleId).toLowerCase() === '@everyone');
+  const everyone = list.findIndex((entry) => isPlainObject(entry) && cleanString(entry.target || entry.roleId).toLowerCase() === '@everyone');
 
   if (everyone === -1) {
-    list.push({ roleId: '@everyone', allow: [], deny: ['connect'] });
+    list.push({ target: '@everyone', allow: [], deny: ['connect'] });
     return list;
   }
 

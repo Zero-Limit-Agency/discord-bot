@@ -174,6 +174,36 @@ const validateCategory = (category, index, errors, warnings = [], roleIds = new 
   return internalId;
 };
 
+// Live features: they only work on the right channel type.
+const validateChannelFeatures = (channel, pathLabel, warnings, roleIds) => {
+  const isVoice = channel.type === 'voice';
+  const isText = channel.type === 'text' || channel.type === 'announcement';
+
+  if (channel.tempVoice && !isVoice) {
+    warnings.push(`${pathLabel}.tempVoice only works on a voice channel; it will be ignored.`);
+  }
+
+  if (channel.ticketPanel && !isText) {
+    warnings.push(`${pathLabel}.ticketPanel needs a text channel to post its button.`);
+  }
+
+  if (channel.rolePanel) {
+    if (!isText) {
+      warnings.push(`${pathLabel}.rolePanel needs a text channel to post its menu.`);
+    }
+
+    const roles = Array.isArray(channel.rolePanel.roles) ? channel.rolePanel.roles : [];
+
+    if (!roles.length) {
+      warnings.push(`${pathLabel}.rolePanel.roles is empty; the menu will not be posted.`);
+    }
+
+    roles
+      .filter((roleRef) => typeof roleRef !== 'string' || !roleIds.has(roleRef.trim().toLowerCase()))
+      .forEach((roleRef) => warnings.push(`${pathLabel}.rolePanel.roles references missing role "${roleRef}".`));
+  }
+};
+
 const validateChannel = (channel, index, errors, warnings, categoryIds, roleIds) => {
   const pathLabel = formatPath('channels', index);
 
@@ -228,6 +258,8 @@ const validateChannel = (channel, index, errors, warnings, categoryIds, roleIds)
     }
   }
 
+  validateChannelFeatures(channel, pathLabel, warnings, roleIds);
+
   return internalId;
 };
 
@@ -269,7 +301,8 @@ const collectDuplicateWarnings = (collectionName, items, getName, warnings) => {
   items.forEach((item, index) => {
     const name = getName(item);
 
-    if (!isNonEmptyString(name)) {
+    // Separators share the same name on purpose.
+    if (!isNonEmptyString(name) || item?.separator) {
       return;
     }
 
