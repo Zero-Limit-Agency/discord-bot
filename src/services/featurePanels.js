@@ -140,6 +140,57 @@ const refreshFeaturePanels = async (guild, features) => {
   return { updated, warnings };
 };
 
+/**
+ * After a server modification: edits the panels the bot already posted and
+ * posts the ones that do not exist yet (new ticket or role channels). Role
+ * menus keep their index, so the customIds stay those the handlers expect.
+ */
+const syncFeaturePanels = async (guild, features) => {
+  const warnings = [];
+  let updated = 0;
+  let posted = 0;
+
+  if (!guild || !features) {
+    return { updated, posted, warnings };
+  }
+
+  const botMember = guild.members?.me;
+  const botUserId = botMember?.id || guild.client?.user?.id;
+
+  for (const job of listPanelJobs(guild, features)) {
+    const channel = guild.channels.cache.get(job.panel.channelId)
+      || await guild.channels.fetch(job.panel.channelId).catch(() => null);
+    const payload = job.build();
+
+    if (!channel?.isTextBased?.() || !payload) {
+      warnings.push(`Le panneau ${job.kind} n'a pas pu être placé dans le salon ${job.panel.channelId}.`);
+      continue;
+    }
+
+    const recent = channel.messages?.fetch ? await channel.messages.fetch({ limit: 50 }).catch(() => null) : null;
+    const existing = recent
+      ? [...recent.values()].find((entry) => entry.author?.id === botUserId && messageHasComponent(entry, job.customId))
+      : null;
+
+    try {
+      if (existing) {
+        await existing.edit(payload);
+        updated += 1;
+      } else if (canPostIn(channel, botMember)) {
+        await channel.send(payload);
+        posted += 1;
+      } else {
+        warnings.push(`Le bot ne peut pas écrire dans <#${channel.id}> pour y poster le panneau ${job.kind}.`);
+      }
+    } catch (error) {
+      warnings.push(`Le panneau ${job.kind} de <#${channel.id}> n'a pas pu être mis à jour : ${error.message}`);
+    }
+  }
+
+  logger.info('Feature panels synced', { guildId: guild.id, updated, posted, warnings: warnings.length });
+  return { updated, posted, warnings };
+};
+
 const publishFeaturePanels = async (guild, features) => {
   const warnings = [];
   let posted = 0;
@@ -186,4 +237,5 @@ module.exports = {
   buildTicketPanel,
   publishFeaturePanels,
   refreshFeaturePanels,
+  syncFeaturePanels,
 };

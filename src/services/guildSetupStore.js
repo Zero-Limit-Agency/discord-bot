@@ -95,6 +95,16 @@ const resolveBindings = (bindings, created) => {
   return resolved;
 };
 
+/**
+ * Bindings of a template (plus its rules channel, which feeds the welcome
+ * embed even without a Community server) resolved into Discord IDs.
+ */
+const resolveTemplateBindings = (template, created) => {
+  const rulesChannelRef = template?.settings?.rulesChannelId;
+  const bindings = template?.bindings || {};
+  return resolveBindings(rulesChannelRef ? { rulesChannelId: rulesChannelRef, ...bindings } : bindings, created);
+};
+
 const writeRecord = (guildId, record) => {
   fs.mkdirSync(getSetupsDirectoryPath(), { recursive: true });
   const filePath = getSetupPath(guildId);
@@ -119,9 +129,6 @@ const saveGuildSetup = ({
   }
 
   const created = splitRuntimeRefs(runtimeRefs);
-  // The rules channel feeds the welcome embed even without a Community server.
-  const rulesChannelRef = template?.settings?.rulesChannelId;
-  const allBindings = rulesChannelRef ? { rulesChannelId: rulesChannelRef, ...(bindings || {}) } : bindings;
   const record = {
     guildId,
     templateSlug: templateSlug || null,
@@ -131,7 +138,7 @@ const saveGuildSetup = ({
     createdBy: createdBy || null,
     createdAt: new Date().toISOString(),
     created,
-    bindings: resolveBindings(allBindings, created),
+    bindings: resolveTemplateBindings({ ...(template || {}), bindings: bindings || template?.bindings }, created),
     features: collectSetupFeatures(template, created),
     ticketCounter: 0,
   };
@@ -225,6 +232,7 @@ module.exports = {
   getGuildBinding,
   readGuildSetup,
   resolveBindings,
+  resolveTemplateBindings,
   saveGuildSetup,
   splitRuntimeRefs,
 };

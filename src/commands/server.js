@@ -16,11 +16,14 @@ const { formatFailureMessage } = require('../utils/templateDiagnostics');
 const { listTemplates, loadTemplate } = require('../services/discordTemplateService');
 const { readGuildSetup } = require('../services/guildSetupStore');
 const { prepareServerSetup, runServerSetup, summarizePlan } = require('../services/serverSetupService');
+const { applyServerUpdate, prepareServerUpdate } = require('../services/serverUpdateService');
 const {
   createGuildSetupStatusEmbed,
   createProgressEmbed,
   createServerPreviewEmbed,
   createServerResultEmbed,
+  createServerUpdatePreviewEmbed,
+  createServerUpdateResultEmbed,
   createTemplateCatalogEmbed,
 } = require('../embeds/serverSetupEmbeds');
 
@@ -126,27 +129,7 @@ const createProgressReporter = (target, templateName) => {
 };
 
 const handleSetup = async (interaction) => {
-  if (!config.discordTemplateExecutionEnabled) {
-    await interaction.reply({
-      content: 'La création en direct est désactivée. Mets `DISCORD_TEMPLATE_EXECUTION_ENABLED=true` dans le .env pour l\'activer.',
-      ...ephemeral,
-    });
-    return;
-  }
-
-  if (!canManageServer(interaction.member)) {
-    await interaction.reply({
-      content: 'Il faut la permission **Gérer le serveur** pour construire un serveur.',
-      ...ephemeral,
-    });
-    return;
-  }
-
-  if (!canUseServerBuilder(interaction.user.id)) {
-    await interaction.reply({
-      content: 'La construction de serveur est réservée aux propriétaires du bot.',
-      ...ephemeral,
-    });
+  if (!await checkBuilderAccess(interaction, 'construire un serveur')) {
     return;
   }
 
@@ -255,6 +238,144 @@ const handleSetup = async (interaction) => {
   }
 };
 
+const checkBuilderAccess = async (interaction, action) => {
+  if (!config.discordTemplateExecutionEnabled) {
+    await interaction.reply({
+      content: 'La création en direct est désactivée. Mets `DISCORD_TEMPLATE_EXECUTION_ENABLED=true` dans le .env pour l\'activer.',
+      ...ephemeral,
+    });
+    return false;
+  }
+
+  if (!canManageServer(interaction.member)) {
+    await interaction.reply({ content: `Il faut la permission **Gérer le serveur** pour ${action}.`, ...ephemeral });
+    return false;
+  }
+
+  if (!canUseServerBuilder(interaction.user.id)) {
+    await interaction.reply({ content: 'La construction de serveur est réservée aux propriétaires du bot.', ...ephemeral });
+    return false;
+  }
+
+  return true;
+};
+
+const handleModify = async (interaction) => {
+  if (!await checkBuilderAccess(interaction, 'modifier le serveur')) {
+    return;
+  }
+
+  await interaction.deferReply(ephemeral);
+
+  const request = interaction.options.getString('demande')?.trim() || null;
+  const removeOrphans = interaction.options.getBoolean('supprimer') === true;
+  const prepared = await prepareServerUpdate({
+    guild: interaction.guild,
+    templateSlug: interaction.options.getString('template'),
+    style: interaction.options.getString('style'),
+    theme: interaction.options.getString('couleur'),
+    request,
+  });
+
+  if (!prepared.ok) {
+    const titles = {
+      setup: 'Ce serveur n\'a pas été construit par le bot.',
+      ai: 'L\'IA n\'a pas pu préparer la modification.',
+      template: 'Le modèle est invalide.',
+      plan: 'Le plan de modification est invalide.',
+      'bot-permissions': 'Le bot n\'a pas les permissions nécessaires.',
+    };
+    await interaction.editReply({
+      content: formatFailureMessage(titles[prepared.stage] || 'Préparation impossible.', { errors: prepared.errors, warnings: prepared.warnings || [] }),
+    });
+    return;
+  }
+
+  const { update } = prepared;
+  const templateName = prepared.planResult.template.name;
+  const preview = createServerUpdatePreviewEmbed({
+    templateName,
+    update,
+    removeOrphans,
+    notes: prepared.notes,
+    warnings: prepared.warnings,
+    request,
+  });
+  const willChange = update.total > 0 || (removeOrphans && update.remove.length > 0);
+
+  if (!willChange) {
+    await interaction.editReply({ embeds: [preview] });
+    return;
+  }
+
+  const buttons = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('server-modify:confirm')
+      .setLabel(removeOrphans && update.remove.length ? `Appliquer et supprimer ${update.remove.length}` : 'Appliquer')
+      .setStyle(removeOrphans && update.remove.length ? ButtonStyle.Danger : ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId('server-modify:cancel')
+      .setLabel('Annuler')
+      .setStyle(ButtonStyle.Secondary),
+  );
+
+  const message = await interaction.editReply({ embeds: [preview], components: [buttons] });
+  let button;
+
+  try {
+    button = await message.awaitMessageComponent({
+      componentType: ComponentType.Button,
+      filter: (component) => component.user.id === interaction.user.id && component.customId.startsWith('server-modify:'),
+      time: CONFIRM_TIMEOUT_MS,
+    });
+  } catch (error) {
+    await interaction.editReply({ content: 'Temps écoulé, rien n\'a été modifié.', embeds: [], components: [] });
+    return;
+  }
+
+  if (button.customId === 'server-modify:cancel') {
+    await button.update({ content: 'Modification annulée, rien n\'a changé.', embeds: [], components: [] });
+    return;
+  }
+
+  await button.update({
+    embeds: [createProgressEmbed({ templateName, progress: { done: 0, total: update.total, label: 'Démarrage' } })],
+    components: [],
+  });
+
+  logger.info('Server update started', {
+    guildId: interaction.guildId,
+    userId: interaction.user.id,
+    template: prepared.templateSlug,
+    ai: Boolean(request),
+    create: update.create.length + update.recreate.length,
+    update: update.update.length,
+    remove: removeOrphans ? update.remove.length : 0,
+  });
+
+  const result = await applyServerUpdate({
+    guild: interaction.guild,
+    setup: prepared.setup,
+    planResult: prepared.planResult,
+    update,
+    removeOrphans,
+    userId: interaction.user.id,
+    templateSlug: prepared.templateSlug,
+    customSource: prepared.customSource,
+    themeChanged: prepared.themeChanged,
+    onProgress: createProgressReporter(button, templateName),
+  });
+
+  const resultEmbed = createServerUpdateResultEmbed({ templateName, result });
+
+  try {
+    await button.editReply({ content: '', embeds: [resultEmbed], components: [] });
+  } catch (error) {
+    logger.warn('Server update result could not be sent through the interaction', { error: error.message });
+    await interaction.channel?.send({ content: `<@${interaction.user.id}>`, embeds: [resultEmbed] }).catch(() => null);
+  }
+};
+
 const styleOption = (option) => option
   .setName('style')
   .setDescription('Style des noms (sinon celui du modèle).')
@@ -296,6 +417,25 @@ module.exports = {
         .setDescription('Tout annuler si une création échoue (par défaut : oui).')
         .setRequired(false)))
     .addSubcommand((subcommand) => subcommand
+      .setName('modifier')
+      .setDescription('Modifier le serveur déjà construit : aperçu des changements, puis confirmation.')
+      .addStringOption((option) => option
+        .setName('demande')
+        .setDescription('Ce qu\'il faut changer, en clair (ex : ajoute un pôle Valorant). Utilise l\'IA.')
+        .setRequired(false)
+        .setMaxLength(1000))
+      .addStringOption((option) => option
+        .setName('template')
+        .setDescription('Passer à un autre modèle (sinon celui du serveur).')
+        .setRequired(false)
+        .setAutocomplete(true))
+      .addStringOption(styleOption)
+      .addStringOption(themeOption)
+      .addBooleanOption((option) => option
+        .setName('supprimer')
+        .setDescription('Supprimer aussi ce qui n\'est plus dans le modèle (par défaut : non).')
+        .setRequired(false)))
+    .addSubcommand((subcommand) => subcommand
       .setName('status')
       .setDescription('Voir ce que le bot a construit et branché sur ce serveur.')),
   async autocomplete(interaction) {
@@ -332,6 +472,9 @@ module.exports = {
         return;
       case 'setup':
         await handleSetup(interaction);
+        return;
+      case 'modifier':
+        await handleModify(interaction);
         return;
       case 'status':
         await handleStatus(interaction);

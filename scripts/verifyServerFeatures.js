@@ -39,6 +39,8 @@ const { getThemeColor, listColorThemes } = require('../src/services/colorThemes'
 const { refreshFeaturePanels } = require('../src/services/featurePanels');
 const { recolorBotEmbeds, recolorBuiltRoles, themeColorMapper } = require('../src/services/roleRecolorService');
 const { planServerFeatures } = require('../src/services/featurePlanner');
+const { applyServerUpdate, prepareServerUpdate } = require('../src/services/serverUpdateService');
+const { editTemplateWithAi } = require('../src/services/templateEditService');
 const { listTemplateFeatures } = require('../src/services/serverFeatures');
 
 const results = [];
@@ -98,10 +100,12 @@ const createFakeGuild = ({ community = false } = {}) => {
       type: options.type,
       topic: options.topic,
       parentId: options.parent || null,
+      userLimit: options.userLimit || 0,
+      position: channels.size,
       manageable: true,
       members: collection(),
       guild: null,
-      permissionOverwrites: { cache: collection() },
+      permissionOverwrites: { cache: collection((options.permissionOverwrites || []).map((entry) => [entry.id, { ...entry }])) },
       sent: [],
       posted: [],
       isTextBased: () => [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(options.type),
@@ -124,6 +128,17 @@ const createFakeGuild = ({ community = false } = {}) => {
       },
       messages: { fetch: async () => collection(channel.posted.map((entry) => [entry.id, entry])) },
       setName: async (name) => { calls.push({ op: 'rename', id: channel.id, name }); channel.name = name; },
+      setPosition: async (position) => { calls.push({ op: 'position', id: channel.id, position }); channel.position = position; },
+      edit: async (changes) => {
+        calls.push({ op: 'editChannel', id: channel.id, changes });
+        if (changes.name !== undefined) channel.name = changes.name;
+        if (changes.topic !== undefined) channel.topic = changes.topic;
+        if (changes.userLimit !== undefined) channel.userLimit = changes.userLimit;
+        if (changes.parent !== undefined) channel.parentId = changes.parent;
+        if (changes.permissionOverwrites) {
+          channel.permissionOverwrites.cache = collection(changes.permissionOverwrites.map((entry) => [entry.id, { ...entry }]));
+        }
+      },
       delete: async () => { calls.push({ op: 'deleteChannel', id: channel.id }); channels.delete(channel.id); },
       toString: () => `<#${channel.id}>`,
     };
@@ -151,11 +166,17 @@ const createFakeGuild = ({ community = false } = {}) => {
           // discord.js accepts "#RRGGBB" or numbers and stores numbers.
           colors: { primaryColor: Number.parseInt(String(options.colors?.primaryColor ?? 0).replace('#', '0x'), 16) || Number(options.colors?.primaryColor) || 0 },
           permissions: new PermissionsBitField(options.permissions || 0n),
+          hoist: Boolean(options.hoist),
+          mentionable: Boolean(options.mentionable),
           edit: async (changes) => {
             calls.push({ op: 'editRole', id: role.id, changes });
             if (changes.colors) role.colors = { primaryColor: changes.colors.primaryColor };
+            if (changes.name !== undefined) role.name = changes.name;
+            if (changes.hoist !== undefined) role.hoist = changes.hoist;
+            if (changes.mentionable !== undefined) role.mentionable = changes.mentionable;
+            if (changes.permissions !== undefined) role.permissions = new PermissionsBitField(changes.permissions);
           },
-          delete: async () => { roles.delete(role.id); },
+          delete: async () => { calls.push({ op: 'deleteRole', id: role.id }); roles.delete(role.id); },
         };
         roles.set(role.id, role);
         calls.push({ op: 'createRole', options });
@@ -458,6 +479,140 @@ const main = async () => {
     const bareWelcome = createWelcomeEmbed({ ...member, guild: bare }, null).toJSON();
     assert(bareWelcome.title === 'Bienvenue sur Serveur Nu !', bareWelcome.title);
     assert(deleteGuildProfile(guild.id) && !readGuildProfile(guild.id), 'profile reset failed');
+  });
+
+  await check('server update: a fresh build has no diff; style, AI edit, removal and manual deletions stay coherent', async () => {
+    const { guild, calls } = createFakeGuild({ community: true });
+    const prepared = await prepareServerSetup({ guild, templateSlug: 'communaute-esport', theme: 'violet' });
+    assert(prepared.ok, `${prepared.stage}: ${(prepared.errors || []).join(' | ')}`);
+    const built = await runServerSetup({ guild, prepared, userId: '42' });
+    assert(built.ok && built.run.finalStatus === 'success', 'setup failed');
+    clearGuildSetupCache();
+
+    // 1. Nothing changed: nothing to do (no spurious renames, colors or permissions).
+    const idle = await prepareServerUpdate({ guild });
+    assert(idle.ok, `${idle.stage}: ${(idle.errors || []).join(' | ')}`);
+    const describe = (update) => JSON.stringify({
+      create: update.create.map((entry) => entry.ref),
+      recreate: update.recreate.map((entry) => entry.ref),
+      update: update.update.map((entry) => `${entry.ref}:${entry.fields}`),
+      remove: update.remove.map((entry) => entry.ref),
+      skipped: update.skipped.map((entry) => entry.ref),
+    });
+    assert(idle.update.total === 0 && idle.update.remove.length === 0 && !idle.update.skipped.length, describe(idle.update));
+    assert(idle.planResult.template.theme === 'violet', 'stored theme not reused');
+
+    // 2. A style change only renames, once per channel, and converges.
+    const restyle = await prepareServerUpdate({ guild, style: 'pipe' });
+    assert(restyle.update.create.length === 0 && restyle.update.update.length > 10, describe(restyle.update));
+    assert(restyle.update.update.every((entry) => entry.fields.join() === 'nom'), describe(restyle.update));
+    const counterRef = restyle.planResult.plan.phases.flatMap((phase) => phase.steps).find((step) => step.payload?.counter)?.templateRef;
+    assert(!restyle.update.update.some((entry) => entry.ref === counterRef), 'counter channel renamed by a style change');
+    const editsBefore = calls.filter((call) => call.op === 'editChannel').length;
+    const restyled = await applyServerUpdate({ guild, setup: restyle.setup, planResult: restyle.planResult, update: restyle.update, userId: '42' });
+    assert(restyled.ok, restyled.errors.join(' | '));
+    assert(calls.filter((call) => call.op === 'editChannel').length - editsBefore === restyle.update.update.filter((entry) => entry.kind !== 'role').length, 'more than one edit per channel');
+    clearGuildSetupCache();
+    assert(readGuildSetup(guild.id).style === 'pipe', 'new style not stored');
+    const afterStyle = await prepareServerUpdate({ guild });
+    assert(afterStyle.update.total === 0, `not converged: ${describe(afterStyle.update)}`);
+
+    // 3. An AI edit (stubbed) adds a role and a channel and drops another one.
+    const manualOverwrite = { id: '999999999999999999', type: 1, allow: new PermissionsBitField(PermissionsBitField.Flags.ViewChannel), deny: new PermissionsBitField(0n) };
+    const generalId = readGuildSetup(guild.id).created.channels.general;
+    assert(generalId, 'general channel ref missing');
+    guild.channels.cache.get(generalId).permissionOverwrites.cache.set(manualOverwrite.id, manualOverwrite);
+
+    const edit = async ({ sourceTemplate, request }) => {
+      const template = JSON.parse(JSON.stringify(sourceTemplate));
+      template.roles.push({ id: 'valorant-fan', name: 'Valorant', color: '#31A5F8' });
+      template.channels.push({ id: 'clips', emoji: '🎬', name: 'clips', type: 'text', categoryId: 'communaute' });
+      template.channels = template.channels.filter((channel) => channel.id !== 'presentations');
+      const general = template.channels.find((channel) => channel.id === 'general');
+      general.topic = 'Nouveau sujet';
+      general.permissions = [{ target: '@everyone', allow: ['view_channel'], deny: ['attach_files'] }];
+      return { ok: true, template, notes: [`Demande : ${request}`] };
+    };
+    const aiUpdate = await prepareServerUpdate({ guild, request: 'ajoute un salon clips et un rôle Valorant, retire presentations', edit });
+    assert(aiUpdate.ok, (aiUpdate.errors || []).join(' | '));
+    assert(aiUpdate.update.create.map((entry) => entry.ref).sort().join() === 'clips,valorant-fan', describe(aiUpdate.update));
+    assert(aiUpdate.update.update.map((entry) => `${entry.ref}:${entry.fields}`).join() === 'general:sujet,permissions', describe(aiUpdate.update));
+    assert(aiUpdate.update.remove.map((entry) => entry.ref).join() === 'presentations', describe(aiUpdate.update));
+
+    const presentationsId = readGuildSetup(guild.id).created.channels.presentations;
+    const applied = await applyServerUpdate({
+      guild, setup: aiUpdate.setup, planResult: aiUpdate.planResult, update: aiUpdate.update, userId: '42', customSource: aiUpdate.customSource,
+    });
+    assert(applied.ok, applied.errors.join(' | '));
+    assert(guild.channels.cache.has(presentationsId), 'a channel was deleted without being asked');
+    assert(guild.channels.cache.get(generalId).topic === 'Nouveau sujet', 'topic not updated');
+    const generalOverwrites = guild.channels.cache.get(generalId).permissionOverwrites.cache;
+    assert(generalOverwrites.has(manualOverwrite.id), 'manual overwrite dropped');
+    assert(generalOverwrites.get('everyone-id')?.deny.has(PermissionsBitField.Flags.AttachFiles), 'template overwrite not applied');
+    const clipsChannel = guild.channels.cache.get(applied.record.created.channels.clips);
+    assert(clipsChannel && clipsChannel.parentId === applied.record.created.categories.communaute, 'new channel not in its category');
+    assert(calls.some((call) => call.op === 'position' && call.id === clipsChannel.id), 'new channel not placed after its neighbour');
+    clearGuildSetupCache();
+    assert(readGuildSetup(guild.id).customTemplate === true, 'edited template not remembered');
+
+    // The next modification starts from the edited template: still nothing to do,
+    // the dropped channel is listed until removal is asked.
+    const afterEdit = await prepareServerUpdate({ guild });
+    assert(afterEdit.update.total === 0 && afterEdit.update.remove.map((entry) => entry.ref).join() === 'presentations', describe(afterEdit.update));
+    const removed = await applyServerUpdate({
+      guild, setup: afterEdit.setup, planResult: afterEdit.planResult, update: afterEdit.update, removeOrphans: true, userId: '42', customSource: afterEdit.customSource,
+    });
+    assert(removed.ok && removed.counts.removed === 1 && !guild.channels.cache.has(presentationsId), 'orphan not removed on request');
+    assert(!removed.record.created.channels.presentations, 'removed channel still in the record');
+
+    // 4. A channel deleted by hand is recreated, and the record follows.
+    await guild.channels.cache.get(clipsChannel.id).delete();
+    clearGuildSetupCache();
+    const repair = await prepareServerUpdate({ guild });
+    assert(repair.update.recreate.map((entry) => entry.ref).join() === 'clips' && repair.update.total === 1, describe(repair.update));
+    const repaired = await applyServerUpdate({ guild, setup: repair.setup, planResult: repair.planResult, update: repair.update, customSource: repair.customSource });
+    assert(repaired.ok && guild.channels.cache.has(repaired.record.created.channels.clips), 'deleted channel not recreated');
+
+    // 5. A full setup forgets the edited template.
+    const reset = await prepareServerSetup({ guild: createFakeGuild({ community: true }).guild, templateSlug: 'communaute-esport' });
+    assert(reset.ok, 'second setup could not be prepared');
+  });
+
+  await check('AI template edit keeps ids, refuses rewrites and wires features', async () => {
+    const saved = { aiProvider: config.aiProvider, lmStudioEnabled: config.lmStudioEnabled };
+    config.aiProvider = 'lmstudio';
+    config.lmStudioEnabled = true;
+
+    try {
+      const source = {
+        name: 'Test', style: 'pipe',
+        roles: [{ id: 'admin', name: 'Admin', permissions: ['administrator'] }, { id: 'membre', name: 'Membre' }],
+        categories: [{ id: 'infos', name: 'Infos' }, { id: 'vocaux', name: 'Vocaux' }],
+        channels: [
+          { id: 'bienvenue', name: 'bienvenue', type: 'text', categoryId: 'infos' },
+          { id: 'general', name: 'général', type: 'text', categoryId: 'infos' },
+        ],
+      };
+      const answer = (template) => async () => ({ ok: true, provider: 'lmstudio', content: `Voici :\n\`\`\`json\n${JSON.stringify(template)}\n\`\`\`` });
+
+      const added = JSON.parse(JSON.stringify(source));
+      delete added.style;
+      added.channels.push({ id: 'duo', name: 'Duo', type: 'voice', categoryId: 'vocaux' }, { id: 'squad', name: 'Squad', type: 'voice', categoryId: 'vocaux' });
+      const ok = await editTemplateWithAi({ sourceTemplate: source, request: 'ajoute des vocaux duo et squad', generate: answer(added) });
+      assert(ok.ok, (ok.errors || []).join(' | '));
+      assert(ok.template.style === 'pipe', 'style lost by the edit');
+      assert(ok.template.channels.some((channel) => channel.tempVoice), 'voice hub not wired after the edit');
+      assert(ok.template.bindings?.welcomeChannelId === 'bienvenue', 'welcome binding not wired');
+
+      const rewritten = { name: 'Autre', roles: [{ id: 'r1', name: 'R1' }], categories: [{ id: 'c1', name: 'C1' }], channels: [{ id: 'x', name: 'x', type: 'text', categoryId: 'c1' }] };
+      const refused = await editTemplateWithAi({ sourceTemplate: source, request: 'ajoute un salon clips', generate: answer(rewritten) });
+      assert(!refused.ok && /réécrit/.test(refused.errors[0]), JSON.stringify(refused));
+
+      const garbage = await editTemplateWithAi({ sourceTemplate: source, request: 'x', generate: async () => ({ ok: true, content: 'désolé' }) });
+      assert(!garbage.ok, 'unreadable answer accepted');
+    } finally {
+      Object.assign(config, saved);
+    }
   });
 
   await check('site status: each client server watches its own site, never the home one', async () => {

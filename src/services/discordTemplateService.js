@@ -548,9 +548,31 @@ const loadTemplate = (slug, options = {}) => {
   }
 };
 
+/**
+ * The raw JSON of a template file, before layout and normalization (what an
+ * AI edit starts from). Returns null when the template does not exist.
+ */
+const readTemplateSource = (slug) => {
+  const normalizedSlug = String(slug || '').trim().toLowerCase();
+  const matchingDirectory = normalizedSlug && templateSearchDirectories.find(({ directoryPath }) => (
+    fs.existsSync(getTemplatePath(directoryPath, normalizedSlug))
+  ));
+
+  if (!matchingDirectory) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(fs.readFileSync(getTemplatePath(matchingDirectory.directoryPath, normalizedSlug), 'utf8'));
+  } catch (error) {
+    return null;
+  }
+};
+
 module.exports = {
   listTemplates,
   loadTemplate,
+  readTemplateSource,
   prepareTemplate,
   validateTemplate,
   validChannelTypes,

@@ -306,6 +306,94 @@ const createTemplateCatalogEmbed = (entries) => new EmbedBuilder()
     : 'Aucun modèle trouvé dans templates/discord ou templates/drafts.', DESCRIPTION_LIMIT))
   .setFooter({ text: 'Utilise /server preview puis /server setup' });
 
+const KIND_LABELS = { role: 'rôle', category: 'catégorie', channel: 'salon' };
+const KIND_ICONS = { role: '🎭', category: '📁', channel: '#' };
+
+const listChanges = (entries, render, limit = 12) => {
+  if (!entries.length) {
+    return null;
+  }
+
+  const lines = entries.slice(0, limit).map(render);
+
+  if (entries.length > limit) {
+    lines.push(`… et ${entries.length - limit} de plus`);
+  }
+
+  return clip(lines.join('\n'));
+};
+
+/**
+ * Preview of /server modifier: what will be created, changed and removed.
+ */
+const createServerUpdatePreviewEmbed = ({
+  templateName,
+  update,
+  removeOrphans = false,
+  notes = [],
+  warnings = [],
+  request = null,
+}) => {
+  const embed = new EmbedBuilder()
+    .setColor(config.branding.color)
+    .setTitle('MODIFIER LE SERVEUR')
+    .setDescription(clip([
+      `Modèle : **${templateName}**`,
+      request ? `Demande : « ${request} »` : null,
+      '',
+      update.hasChanges
+        ? `${plural(update.create.length + update.recreate.length, 'création')} · ${plural(update.update.length, 'modification')} · ${plural(update.remove.length, 'élément')} hors modèle · ${update.unchanged} inchangés`
+        : 'Rien à changer : le serveur correspond déjà au modèle.',
+    ].filter((line) => line !== null).join('\n'), DESCRIPTION_LIMIT));
+
+  const fields = [
+    ['À créer', listChanges(update.create, (entry) => `${KIND_ICONS[entry.kind]} ${entry.name}`)],
+    ['À recréer (supprimés à la main)', listChanges(update.recreate, (entry) => `${KIND_ICONS[entry.kind]} ${entry.name}`)],
+    ['À modifier', listChanges(update.update, (entry) => (
+      `${KIND_ICONS[entry.kind]} ${entry.from !== entry.name ? `${entry.from} → ${entry.name}` : entry.name} *(${entry.fields.join(', ')})*`
+    ))],
+    [
+      removeOrphans ? '⚠️ À supprimer' : 'Hors modèle (gardés)',
+      listChanges(update.remove, (entry) => `${KIND_ICONS[entry.kind]} ${entry.name} *(${KIND_LABELS[entry.kind]})*`),
+    ],
+    ['Non modifiables', listChanges(update.skipped, (entry) => `${KIND_ICONS[entry.kind]} ${entry.name} : ${entry.reason}`)],
+    ['Fonctions branchées', notes.length ? clip(notes.map((note) => `• ${note}`).join('\n')) : null],
+    ['Avertissements', warnings.length ? summarizeDiagnostics(warnings, { limit: 3 }) : null],
+  ];
+
+  fields.filter(([, value]) => value).forEach(([name, value]) => embed.addFields({ name, value, inline: false }));
+
+  if (update.remove.length && !removeOrphans) {
+    embed.addFields({
+      name: 'Suppression',
+      value: 'Rien n\'est supprimé. Relance avec `supprimer: True` pour retirer aussi ce qui n\'est plus dans le modèle.',
+      inline: false,
+    });
+  }
+
+  return embed.setFooter({ text: 'Les salons créés à la main, les tickets et les vocaux temporaires ne sont jamais touchés.' });
+};
+
+const createServerUpdateResultEmbed = ({ templateName, result }) => {
+  const embed = new EmbedBuilder()
+    .setColor(config.branding.color)
+    .setTitle(result.ok ? '✅ Serveur modifié' : '🟠 Serveur modifié avec des erreurs')
+    .setDescription(clip([
+      `Modèle : **${templateName}**`,
+      `Créés : ${result.counts.created} · Modifiés : ${result.counts.updated} · Supprimés : ${result.counts.removed}`,
+    ].join('\n'), DESCRIPTION_LIMIT));
+
+  if (result.errors.length) {
+    embed.addFields({ name: 'Erreurs', value: summarizeDiagnostics(result.errors, { limit: 4 }), inline: false });
+  }
+
+  if (result.warnings.length) {
+    embed.addFields({ name: 'Avertissements', value: summarizeDiagnostics(result.warnings, { limit: 4 }), inline: false });
+  }
+
+  return embed.setFooter({ text: `${config.branding.name} · Server Builder` });
+};
+
 // Discord renders <t:…:f> in each reader's own language and time zone.
 const formatDiscordDate = (isoDate) => {
   const time = Date.parse(isoDate);
@@ -328,8 +416,9 @@ const createGuildSetupStatusEmbed = (record) => {
     .setDescription(clip([
       `Modèle : **${record.templateName || record.templateSlug}**`,
       `Créé le : ${formatDiscordDate(record.createdAt)}`,
+      record.updatedAt ? `Modifié le : ${formatDiscordDate(record.updatedAt)}` : null,
       `${Object.keys(record.created.roles).length} rôles · ${Object.keys(record.created.categories).length} catégories · ${Object.keys(record.created.channels).length} salons`,
-    ].join('\n'), DESCRIPTION_LIMIT))
+    ].filter(Boolean).join('\n'), DESCRIPTION_LIMIT))
     .addFields({
       name: 'Fonctions branchées',
       value: clip([
@@ -353,6 +442,8 @@ module.exports = {
   createProgressEmbed,
   createServerPreviewEmbed,
   createServerResultEmbed,
+  createServerUpdatePreviewEmbed,
+  createServerUpdateResultEmbed,
   createTemplateCatalogEmbed,
   renderStructure,
 };

@@ -8,6 +8,7 @@ const {
 const { executeGuildReset, planGuildReset } = require('./guildResetService');
 const { saveGuildSetup } = require('./guildSetupStore');
 const { seedGuildProfileFromTemplate } = require('./guildProfileStore');
+const { deleteGuildTemplate } = require('./guildTemplateStore');
 const { listTemplateFeatures } = require('./serverFeatures');
 const { publishFeaturePanels } = require('./featurePanels');
 const { refreshGuildCounters } = require('./counterService');
@@ -227,6 +228,8 @@ const runServerSetup = async ({
   }
 
   if (setupSave?.ok) {
+    // A full build starts from the template file again.
+    deleteGuildTemplate(guild.id);
     // The server's own look (color, footer, welcome) comes from the template
     // and its theme; a theme chosen now replaces the previous color.
     seedGuildProfileFromTemplate(guild.id, prepared.planResult.template, userId, {
