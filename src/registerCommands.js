@@ -1,26 +1,22 @@
-const fs = require('node:fs');
-const path = require('node:path');
 const { REST, Routes } = require('discord.js');
 const config = require('./config');
 const logger = require('./utils/logger');
+const { buildRegistrationPlan, loadCommandModules } = require('./services/commandRegistry');
 
 /*
  * Registers the slash commands.
  *
- *   npm run register-commands              -> every command on GUILD_ID only
- *                                             (instant, for tests)
- *   npm run register-commands -- --global  -> shared commands on every server
- *                                             the bot joins; commands marked
- *                                             homeOnly (Zero Limit content)
- *                                             stay on GUILD_ID
+ *   npm run register-commands                        -> every command on GUILD_ID only
+ *                                                       (instant, for tests)
+ *   npm run register-commands -- --global            -> shared commands on every server
+ *                                                       the bot joins (can take up to an
+ *                                                       hour to show); homeOnly commands
+ *                                                       (Zero Limit content) stay on GUILD_ID
+ *   add --dry-run to print what would be registered, without calling Discord.
  */
 
-const commandsPath = path.join(__dirname, 'commands');
-const commandModules = fs.readdirSync(commandsPath)
-  .filter((file) => file.endsWith('.js'))
-  .map((file) => require(path.join(commandsPath, file)));
-
 const isGlobal = process.argv.includes('--global');
+const isDryRun = process.argv.includes('--dry-run');
 
 const validateRequiredConfig = () => {
   const missing = [];
@@ -34,30 +30,38 @@ const validateRequiredConfig = () => {
   }
 };
 
+const names = (commands) => (commands || []).map((command) => `/${command.name}`).join(' ') || '-';
+
 const registerCommands = async () => {
-  validateRequiredConfig();
+  const plan = buildRegistrationPlan(loadCommandModules(), { global: isGlobal, guildId: config.guildId });
 
-  const rest = new REST({ version: '10' }).setToken(config.discordToken);
-
-  if (!isGlobal) {
-    const commands = commandModules.map((command) => command.data.toJSON());
-    await rest.put(Routes.applicationGuildCommands(config.clientId, config.guildId), { body: commands });
-    logger.info('Slash commands registered', { scope: 'guild', count: commands.length, guildId: config.guildId });
+  if (isDryRun) {
+    logger.info('Command registration dry run', {
+      scope: isGlobal ? 'global' : 'guild',
+      global: plan.global ? names(plan.global) : 'unchanged',
+      guild: plan.guild ? names(plan.guild) : 'unchanged',
+      guildId: plan.guildId || 'none',
+    });
     return;
   }
 
-  const shared = commandModules.filter((command) => !command.homeOnly).map((command) => command.data.toJSON());
-  const homeOnly = commandModules.filter((command) => command.homeOnly).map((command) => command.data.toJSON());
+  validateRequiredConfig();
+  const rest = new REST({ version: '10' }).setToken(config.discordToken);
 
-  await rest.put(Routes.applicationCommands(config.clientId), { body: shared });
-  logger.info('Slash commands registered', { scope: 'global', count: shared.length });
+  if (plan.global) {
+    await rest.put(Routes.applicationCommands(config.clientId), { body: plan.global });
+    logger.info('Slash commands registered', { scope: 'global', count: plan.global.length });
+  }
 
-  if (config.guildId) {
-    // Replaces the guild copy of shared commands, which would show twice.
-    await rest.put(Routes.applicationGuildCommands(config.clientId, config.guildId), { body: homeOnly });
-    logger.info('Home server commands registered', { scope: 'guild', count: homeOnly.length, guildId: config.guildId });
-  } else if (homeOnly.length) {
-    logger.warn('Home-only commands skipped because GUILD_ID is missing', { count: homeOnly.length });
+  if (plan.guild) {
+    // In global mode this also removes the guild copy of shared commands,
+    // which would otherwise show twice on the home server.
+    await rest.put(Routes.applicationGuildCommands(config.clientId, config.guildId), { body: plan.guild });
+    logger.info('Slash commands registered', { scope: 'guild', count: plan.guild.length, guildId: config.guildId });
+  }
+
+  if (plan.skippedHomeOnly) {
+    logger.warn('Home-only commands skipped because GUILD_ID is missing', { count: plan.skippedHomeOnly });
   }
 };
 

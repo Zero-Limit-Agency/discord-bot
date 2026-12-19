@@ -102,7 +102,8 @@ AI drafts from `/build` are saved in `templates/drafts/`. After the AI answers, 
 ### One bot, many servers
 - `/config` sets each server's own name, color (hex or theme: bleu, rouge, violet, vert, orange, rose, turquoise, or, sombre), footer, logo, welcome title/message/banner and the site watched by its status channel. Changing the color can also recolor the roles built by the bot.
 - A theme chosen at `/server setup couleur:` colors the roles, panels, welcome and tickets of that server.
-- For client servers, register the commands globally: `npm run register-commands -- --global` (your home server keeps its home-only commands).
+- For client servers, register the commands globally: `npm run register-commands -- --global` (your home server keeps its home-only commands). Add `--dry-run` to see what would be registered without calling Discord. Global commands can take up to an hour to appear and only work in servers, never in DMs.
+- Step-by-step live test checklist (French): `docs/TEST-LIVE.md`.
 
 ### Languages
 The bot understands requests in French, English, Italian, Spanish, Swedish, Polish, German, Dutch and Russian (`src/i18n/`):
