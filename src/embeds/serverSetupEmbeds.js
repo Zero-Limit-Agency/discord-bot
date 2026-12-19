@@ -226,6 +226,12 @@ const createTemplateCatalogEmbed = (entries) => new EmbedBuilder()
     : 'Aucun modèle trouvé dans templates/discord ou templates/drafts.', DESCRIPTION_LIMIT))
   .setFooter({ text: 'Utilise /server preview puis /server setup' });
 
+// Discord renders <t:…:f> in each reader's own language and time zone.
+const formatDiscordDate = (isoDate) => {
+  const time = Date.parse(isoDate);
+  return Number.isNaN(time) ? 'inconnue' : `<t:${Math.floor(time / 1000)}:f>`;
+};
+
 const createGuildSetupStatusEmbed = (record) => {
   const embed = new EmbedBuilder()
     .setColor(config.branding.color)
@@ -241,7 +247,7 @@ const createGuildSetupStatusEmbed = (record) => {
   return embed
     .setDescription(clip([
       `Modèle : **${record.templateName || record.templateSlug}**`,
-      `Créé le : ${record.createdAt}`,
+      `Créé le : ${formatDiscordDate(record.createdAt)}`,
       `${Object.keys(record.created.roles).length} rôles · ${Object.keys(record.created.categories).length} catégories · ${Object.keys(record.created.channels).length} salons`,
     ].join('\n'), DESCRIPTION_LIMIT))
     .addFields({
