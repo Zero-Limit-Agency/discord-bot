@@ -249,7 +249,8 @@ const createLiveDiscordExecutionAdapter = (guild) => ({
     try {
       const createdRole = await guild.roles.create({
         name: payload.name,
-        color: payload.color,
+        // discord.js 14.21+ deprecates `color` in favour of `colors`.
+        colors: payload.color ? { primaryColor: payload.color } : undefined,
         hoist: payload.hoist,
         mentionable: payload.mentionable,
         permissions: new PermissionsBitField(asBigInt(payload.permissions)),

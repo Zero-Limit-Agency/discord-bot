@@ -163,7 +163,10 @@ const main = async () => {
     console.log(`\nStatut final : ${run.finalStatus}`);
     console.log('Résumé :', JSON.stringify(run.summary));
     if (result.resetResult) {
-      console.log('Nettoyage :', JSON.stringify({ deleted: result.resetResult.deleted?.length ?? result.resetResult.deleted, failed: result.resetResult.failed?.length ?? result.resetResult.failed }));
+      const resetResults = result.resetResult.results || [];
+      const resetFailed = resetResults.filter((entry) => !entry.ok);
+      console.log(`Nettoyage : ${resetResults.length - resetFailed.length} salon(s) supprimé(s), ${resetFailed.length} échec(s)`);
+      resetFailed.forEach((entry) => console.log(`  - ${entry.name} : ${entry.error}`));
     }
     if (run.rollback?.attempted) {
       console.log(`Rollback : ${run.rollback.results.length} ressource(s) supprimée(s)`);
