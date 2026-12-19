@@ -1,6 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const config = require('../config');
+const { mentions } = require('../i18n/lexicon');
+const { detectLanguage } = require('../i18n/languages');
 
 const debugDirectoryPath = path.join(process.cwd(), 'debug', 'build-briefs');
 
@@ -141,102 +143,106 @@ const splitSentences = (text) => String(text || '')
   .map((chunk) => chunk.trim())
   .filter(Boolean);
 
+/*
+ * Keyword detection works in the 9 languages the bot understands (French,
+ * English, Italian, Spanish, Swedish, Polish, German, Dutch, Russian)
+ * through the shared lexicon. The original French/English patterns are
+ * kept for the few words that are not concepts there.
+ */
+const any = (text, concepts) => concepts.some((concept) => mentions(concept, text));
+
 const detectServerType = (text) => {
   const normalized = normalizeForDetection(text);
 
-  if (/(esport|scrim|tournoi|tournament|team|joueur|player)/.test(normalized)) {
+  if (any(text, ['esports', 'training', 'tournament'])) {
     return 'esports';
   }
 
-  if (/(creator|createur|créateur|contenu|content creator|stream|youtube|tiktok)/.test(normalized)) {
+  if (any(text, ['creator']) || /(contenu|content creator)/.test(normalized)) {
     return 'content-creator';
   }
 
-  if (/(premium|vip|prive|private|exclusive)/.test(normalized)) {
+  if (any(text, ['premium', 'private'])) {
     return 'premium-community';
   }
 
-  if (/(community|communaute|communauté|members|public)/.test(normalized)) {
+  if (any(text, ['member']) || /(public)/.test(normalized)) {
     return 'community';
   }
 
-  if (/(agency|agence|client|service)/.test(normalized)) {
+  if (any(text, ['agency', 'shop']) || /(client|service)/.test(normalized)) {
     return 'agency';
   }
 
   return 'general';
 };
 
-const extractMatches = (text, patterns) => uniqueStrings(
-  patterns
-    .filter(({ regex }) => regex.test(text) || regex.test(normalizeForDetection(text)))
+// Each entry: concepts from the lexicon and/or extra French/English regex.
+const extractMatches = (text, entries) => uniqueStrings(
+  entries
+    .filter(({ concepts = [], regex }) => any(text, concepts)
+      || (regex && (regex.test(text) || regex.test(normalizeForDetection(text)))))
     .map(({ value }) => value),
 );
 
 const detectRequiredAreas = (text) => extractMatches(text, [
-  { regex: /(public|communaute|communauté|community|membres)/i, value: 'public-community' },
-  { regex: /(staff|moderation|admin|management|direction)/i, value: 'staff-operations' },
-  { regex: /(joueur|player|team|scrim|training)/i, value: 'team-operations' },
-  { regex: /(support|ticket|help)/i, value: 'support' },
-  { regex: /(welcome|onboarding|rules|regles|accueil|accueillir|nouveaux)/i, value: 'onboarding' },
-  { regex: /(voice|vocal|calls?)/i, value: 'voice' },
-  { regex: /(premium|vip|private|prive)/i, value: 'premium-private' },
-  { regex: /(media|médias|medias|content|clip|annonce|announcement)/i, value: 'media-announcements' },
+  { concepts: ['member'], regex: /(public|membres)/i, value: 'public-community' },
+  { concepts: ['staff'], value: 'staff-operations' },
+  { concepts: ['esports', 'training'], value: 'team-operations' },
+  { concepts: ['support'], value: 'support' },
+  { concepts: ['welcome', 'rules'], regex: /(accueillir|nouveaux)/i, value: 'onboarding' },
+  { concepts: ['voice'], regex: /(calls?)/i, value: 'voice' },
+  { concepts: ['premium', 'private'], value: 'premium-private' },
+  { concepts: ['media', 'announcements'], value: 'media-announcements' },
 ]);
 
 const detectRolesMentioned = (text) => extractMatches(text, [
-  { regex: /(owner|fondateur|founder|direction)/i, value: 'owner' },
-  { regex: /(admin|administrateur)/i, value: 'admin' },
-  { regex: /(staff|moderation|moderateur|mod)/i, value: 'staff' },
-  { regex: /(manager|coach)/i, value: 'manager' },
-  { regex: /(joueur|player)/i, value: 'player' },
-  { regex: /(creator|createur|streamer)/i, value: 'creator' },
-  { regex: /(premium|vip)/i, value: 'premium' },
-  { regex: /(partner|partenaire|sponsor)/i, value: 'partner' },
-  { regex: /(member|membre|community|communaute|communauté)/i, value: 'member' },
+  { concepts: ['owner'], regex: /(direction)/i, value: 'owner' },
+  { regex: /(admin|администратор|amministrat|administrat)/i, value: 'admin' },
+  { concepts: ['staff'], regex: /(\bmod\b)/i, value: 'staff' },
+  { regex: /(manager|coach|allenator|entrenador|tranare|trener|тренер)/i, value: 'manager' },
+  { regex: /(joueur|player|giocator|jugador|spelare|gracz|spieler|speler|игрок)/i, value: 'player' },
+  { concepts: ['creator'], regex: /(streamer)/i, value: 'creator' },
+  { concepts: ['premium'], value: 'premium' },
+  { concepts: ['partner'], value: 'partner' },
+  { concepts: ['member'], value: 'member' },
 ]);
 
 const detectChannelsMentioned = (text) => extractMatches(text, [
-  { regex: /(welcome|bienvenue)/i, value: 'welcome' },
-  { regex: /(rules|regles)/i, value: 'rules' },
-  { regex: /(announcements|annonces)/i, value: 'announcements' },
-  { regex: /(support|ticket)/i, value: 'support' },
-  { regex: /(media|médias|medias|clips?)/i, value: 'media' },
-  { regex: /(scrim|training|practice)/i, value: 'scrims' },
-  { regex: /(voice|vocal)/i, value: 'voice' },
-  { regex: /(premium|vip)/i, value: 'premium' },
+  { concepts: ['welcome'], value: 'welcome' },
+  { concepts: ['rules'], value: 'rules' },
+  { concepts: ['announcements'], value: 'announcements' },
+  { concepts: ['support'], value: 'support' },
+  { concepts: ['media'], value: 'media' },
+  { concepts: ['training'], value: 'scrims' },
+  { concepts: ['voice'], value: 'voice' },
+  { concepts: ['premium'], value: 'premium' },
 ]);
 
 const detectAudience = (text) => extractMatches(text, [
-  { regex: /(public|communaute|communauté|community|member|membre)/i, value: 'public-members' },
-  { regex: /(staff|moderation|admin)/i, value: 'staff-team' },
-  { regex: /(joueur|player|team)/i, value: 'players' },
-  { regex: /(creator|createur|streamer)/i, value: 'creators' },
-  { regex: /(premium|vip)/i, value: 'premium-members' },
+  { concepts: ['member'], regex: /(public)/i, value: 'public-members' },
+  { concepts: ['staff'], value: 'staff-team' },
+  { concepts: ['esports'], value: 'players' },
+  { concepts: ['creator'], regex: /(streamer)/i, value: 'creators' },
+  { concepts: ['premium'], value: 'premium-members' },
 ]);
 
 const detectGoals = (text) => extractMatches(text, [
-  { regex: /(grow|croissance|community|communaute)/i, value: 'community-growth' },
-  { regex: /(support|ticket|help)/i, value: 'member-support' },
-  { regex: /(professional|premium|propre|serieux)/i, value: 'premium-presentation' },
-  { regex: /(coordination|staff|operations)/i, value: 'internal-coordination' },
-  { regex: /(onboarding|welcome|rules|regles|accueillir|nouveaux|new members)/i, value: 'clear-onboarding' },
-  { regex: /(content|media|médias|medias|stream)/i, value: 'content-publishing' },
+  { concepts: ['member'], regex: /(grow|croissance)/i, value: 'community-growth' },
+  { concepts: ['support'], value: 'member-support' },
+  { concepts: ['serious', 'premiumTone'], regex: /(propre)/i, value: 'premium-presentation' },
+  { concepts: ['staff'], regex: /(coordination|operations)/i, value: 'internal-coordination' },
+  { concepts: ['welcome', 'rules'], regex: /(accueillir|nouveaux|new members)/i, value: 'clear-onboarding' },
+  { concepts: ['media'], regex: /(stream)/i, value: 'content-publishing' },
 ]);
 
 const detectTone = (text) => {
-  const normalized = normalizeForDetection(text);
-
-  if (/(premium|high-end|haut de gamme|luxueux)/.test(normalized)) {
+  if (any(text, ['premiumTone'])) {
     return 'premium';
   }
 
-  if (/(friendly|convivial|chill|detendu|détendu)/.test(normalized)) {
+  if (any(text, ['friendly'])) {
     return 'friendly';
-  }
-
-  if (/(serious|professionnel|professional|strict)/.test(normalized)) {
-    return 'professional';
   }
 
   return 'professional';
@@ -244,22 +250,22 @@ const detectTone = (text) => {
 
 const detectPermissionHints = (text) => extractMatches(text, [
   { regex: /@everyone|everyone|public tres limite|public très limité|public limite|public limité/i, value: '@everyone-limited' },
-  { regex: /(private|prive|privé|staff only|reserve staff|zone staff|staff prive|staff privé)/i, value: 'private-staff-areas' },
-  { regex: /(read only|lecture seule|announcements only)/i, value: 'read-only-info' },
-  { regex: /(premium|vip)/i, value: 'premium-separation' },
+  { concepts: ['private'], regex: /(staff only|reserve staff|zone staff)/i, value: 'private-staff-areas' },
+  { concepts: ['readOnly'], regex: /(announcements only)/i, value: 'read-only-info' },
+  { concepts: ['premium'], value: 'premium-separation' },
 ]);
 
 const detectOnboardingHints = (text) => extractMatches(text, [
-  { regex: /(welcome|bienvenue|accueil)/i, value: 'welcome-message' },
-  { regex: /(rules|regles)/i, value: 'rules-channel' },
+  { concepts: ['welcome'], value: 'welcome-message' },
+  { concepts: ['rules'], value: 'rules-channel' },
   { regex: /(onboarding|start here|commencer)/i, value: 'guided-onboarding' },
-  { regex: /(verification|verification)/i, value: 'verification-step' },
+  { concepts: ['verification'], value: 'verification-step' },
 ]);
 
 const detectSupportHints = (text) => extractMatches(text, [
-  { regex: /(support|help)/i, value: 'support-channel' },
-  { regex: /(ticket|tickets)/i, value: 'ticket-flow' },
-  { regex: /(faq|knowledge base|resource)/i, value: 'support-resources' },
+  { regex: /(support|help|aide|aiuto|ayuda|hjälp|hjalp|pomoc|hilfe|hulp|помощ|поддержк|assistenza|soporte|wsparcie|ondersteuning)/i, value: 'support-channel' },
+  { regex: /(ticket|tickets|zgłosze|zglosze|тикет)/i, value: 'ticket-flow' },
+  { concepts: ['faq'], regex: /(knowledge base|resource)/i, value: 'support-resources' },
 ]);
 
 const detectConstraints = (text) => {
@@ -271,16 +277,16 @@ const detectConstraints = (text) => {
     constraints.push('No local dependency should remain.');
   }
 
-  if (/(premium|professional|propre|serieux)/.test(normalized)) {
+  if (any(text, ['serious', 'premiumTone']) || /(propre)/.test(normalized)) {
     constraints.push('The server should feel professional and premium.');
   }
 
-  if (/(private|prive|staff only)/.test(normalized)) {
+  if (any(text, ['private']) || /(staff only)/.test(normalized)) {
     constraints.push('Private areas should be isolated from public members.');
   }
 
   sentences.forEach((sentence) => {
-    if (/(must|doit|important|obligatoire|need|besoin)/i.test(sentence) && sentence.length <= 160) {
+    if (mentions('must', sentence) && sentence.length <= 160) {
       constraints.push(sentence);
     }
   });
@@ -323,6 +329,7 @@ const createAgentBrief = (normalizedBrief) => {
 
   return {
     summary: normalizedBrief.summary || '',
+    language: normalizedBrief.language || 'fr',
     serverType: normalizedBrief.serverType || 'general',
     audience: uniqueStrings(normalizedBrief.audience || []),
     goals: uniqueStrings(normalizedBrief.goals || []),
@@ -410,6 +417,7 @@ const createFallbackBrief = (originalPrompt, warning) => ({
   normalizedBrief: {
     originalPrompt,
     summary: createSummary(originalPrompt),
+    language: detectLanguage(originalPrompt).language,
     serverType: 'general',
     audience: [],
     goals: [],
@@ -451,6 +459,9 @@ const normalizeBuildBrief = ({ prompt, attachment }) => {
     }
 
     const summary = createSummary(originalPrompt);
+    // The language of the request (not of an attached document) decides the
+    // language of the server's names and texts.
+    const { language } = detectLanguage(promptText || originalPrompt);
     const serverType = detectServerType(originalPrompt);
     const audience = detectAudience(originalPrompt);
     const goals = detectGoals(originalPrompt);
@@ -485,6 +496,7 @@ const normalizeBuildBrief = ({ prompt, attachment }) => {
       normalizedBrief: {
         originalPrompt,
         summary,
+        language,
         serverType,
         audience,
         goals,

@@ -1,5 +1,6 @@
 const { createAgentBrief } = require('../buildBriefNormalizer');
 const serverCapabilities = require('../../prompts/serverCapabilities');
+const { languageInstruction } = require('../../i18n');
 
 const BASE_SYSTEM_LINES = [
   'You are the Architect Agent for Discord server generation.',
@@ -48,6 +49,7 @@ const buildArchitectAgentRequest = ({
       '',
       'Use this structured brief to understand audience, goals, roles, areas, constraints, and assumptions.',
       'Respect explicit user constraints and only make reasonable assumptions when required.',
+      languageInstruction(normalizedBrief.language),
     ].join('\n'));
   }
 

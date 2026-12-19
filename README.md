@@ -48,7 +48,7 @@ Environment variables always take priority over what the server builder saved.
 | `/server setup template: [style] [couleur] [reset] [rollback]` | Staff with Manage Server | Build the server (roles, categories, channels, permissions, messages, server settings) after a confirmation button. |
 | `/server modifier [demande] [template] [style] [couleur] [supprimer]` | Staff with Manage Server | Change a server the bot built: preview of what will be created, changed and removed, then a confirmation button. |
 | `/server status` | Staff | Show what was built on this server and which bot features are bound to it. |
-| `/config voir / couleur / nom / pied / logo / bienvenue / site / reinitialiser` | Manage Server | This server's own name, color, footer, logo, welcome message and watched site. Panels already posted are updated. |
+| `/config voir / couleur / nom / pied / logo / bienvenue / site / langue / reinitialiser` | Manage Server | This server's own name, color, footer, logo, welcome message, watched site and language. Panels already posted are updated. |
 | `/build prompt: [file]` | Staff | Generate a draft template with AI from a request ("fais un Discord pour…"). Drafts appear in `/server templates`. |
 | `/announce` | Staff | Post an announcement in this server's colors. |
 | `/rules-post`, `/how-to-use-post`, `/links-post` | Staff, home server only | Zero Limit's own posts. |
@@ -97,6 +97,13 @@ AI drafts from `/build` are saved in `templates/drafts/`. After the AI answers, 
 - `/config` sets each server's own name, color (hex or theme: bleu, rouge, violet, vert, orange, rose, turquoise, or, sombre), footer, logo, welcome title/message/banner and the site watched by its status channel. Changing the color can also recolor the roles built by the bot.
 - A theme chosen at `/server setup couleur:` colors the roles, panels, welcome and tickets of that server.
 - For client servers, register the commands globally: `npm run register-commands -- --global` (your home server keeps its home-only commands).
+
+### Languages
+The bot understands requests in French, English, Italian, Spanish, Swedish, Polish, German, Dutch and Russian (`src/i18n/`):
+- `/build` detects the language of the request; the AI is told to write the whole server in it, and the feature planner names the channels it adds in it (`ouvrir-un-ticket`, `open-a-ticket`, `открыть-тикет`...). Existing channels are recognized in all 9 languages (`règlement`, `rules`, `zasady`, `правила`...).
+- `/server modifier demande:` can be written in any of these languages; new names follow the server's language.
+- What members see (welcome, ticket panel and messages, role menus, temporary voice channels, counters, number format) follows the server's language: `/config langue`, otherwise the language of the template it was built from, otherwise French for servers built by the bot, otherwise the server's Discord locale. Private replies (ticket and role menu answers) use the member's own Discord language when the bot speaks it. Custom texts and names of existing channels are never translated.
+- Builder and admin screens (`/server`, `/config`, `/build`) stay in French.
 
 ### Template format
 ```jsonc

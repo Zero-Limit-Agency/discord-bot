@@ -1,11 +1,12 @@
 const { EmbedBuilder } = require('discord.js');
 const config = require('../config');
-const { DEFAULT_WELCOME, readGuildProfile } = require('../services/guildProfileStore');
+const { readGuildProfile } = require('../services/guildProfileStore');
 const { fillTemplateText, resolveGuildBranding } = require('../services/guildBranding');
+const { resolveGuildLanguage, t } = require('../i18n');
 
 /*
  * Welcome embed sent when a member joins. Its content belongs to the server:
- * - every server gets a French welcome in its own name, color and logo,
+ * - every server gets a welcome in its own language, name, color and logo,
  *   with the texts set by /config bienvenue (or the defaults), pointing to
  *   its rules, role menu and ticket channels when the bot built them;
  * - only the home server (GUILD_ID), if it was neither built nor customized,
@@ -53,10 +54,17 @@ const createServerWelcomeEmbed = (member, setup, profile) => {
   const rulesChannelId = existingChannelId(guild, guild.rulesChannelId || setup?.bindings?.rulesChannelId);
   const rolesChannelId = existingChannelId(guild, features.rolePanels?.[0]?.channelId);
   const ticketsChannelId = existingChannelId(guild, features.ticketPanels?.[0]?.channelId);
+  // The welcome speaks the server's language (/config langue).
+  const language = resolveGuildLanguage(guild);
+  const field = (key, channelId) => ({
+    name: t(language, `welcome.${key}Name`),
+    value: t(language, `welcome.${key}Value`, { channel: `<#${channelId}>` }),
+    inline: true,
+  });
   const fields = [
-    rulesChannelId ? { name: '📜 Les règles', value: `Commence par lire <#${rulesChannelId}>.`, inline: true } : null,
-    rolesChannelId ? { name: '🎭 Tes rôles', value: `Choisis tes rôles dans <#${rolesChannelId}>.`, inline: true } : null,
-    ticketsChannelId ? { name: '🎫 Besoin d\'aide ?', value: `Ouvre un ticket dans <#${ticketsChannelId}>.`, inline: true } : null,
+    rulesChannelId ? field('rules', rulesChannelId) : null,
+    rolesChannelId ? field('roles', rolesChannelId) : null,
+    ticketsChannelId ? field('help', ticketsChannelId) : null,
   ].filter(Boolean);
   const values = {
     member: `${member}`,
@@ -64,14 +72,12 @@ const createServerWelcomeEmbed = (member, setup, profile) => {
     server: branding.name,
     count: guild.memberCount || '?',
   };
-  const message = welcome.message || (guild.memberCount
-    ? DEFAULT_WELCOME.message
-    : 'Salut {membre}, ravi de te voir ici !');
+  const message = welcome.message || t(language, guild.memberCount ? 'welcome.message' : 'welcome.messageNoCount');
 
   const embed = new EmbedBuilder()
     .setColor(branding.color)
     .setAuthor({ name: member.user.username, iconURL: member.user.displayAvatarURL({ extension: 'png', size: 128 }) })
-    .setTitle(fillTemplateText(welcome.title || DEFAULT_WELCOME.title, values).slice(0, 256))
+    .setTitle(fillTemplateText(welcome.title || t(language, 'welcome.title'), values).slice(0, 256))
     .setDescription(fillTemplateText(message, values).slice(0, 4000))
     .setFooter({ text: branding.footer })
     .setTimestamp();

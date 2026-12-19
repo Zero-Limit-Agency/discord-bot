@@ -19,6 +19,8 @@ const { refreshFeaturePanels } = require('../services/featurePanels');
 const { recolorBotEmbeds, recolorBuiltRoles, themeColorMapper } = require('../services/roleRecolorService');
 const { createGuildProfileEmbed } = require('../embeds/guildProfileEmbed');
 const { runSiteStatusCheck } = require('../services/siteStatus');
+const { refreshGuildCounters } = require('../services/counterService');
+const { LANGUAGES, listLanguages, normalizeLanguage } = require('../i18n');
 
 /*
  * /config: what members of THIS server see in the bot's messages.
@@ -193,6 +195,21 @@ const handleSite = async (interaction, notes) => {
   return null;
 };
 
+const handleLanguage = async (interaction, notes) => {
+  const language = normalizeLanguage(interaction.options.getString('valeur', true));
+
+  if (!language) {
+    return `Langue inconnue. Choix : ${listLanguages().map((entry) => entry.label).join(', ')}.`;
+  }
+
+  updateGuildProfile(interaction.guild.id, (draft) => ({ ...draft, language }), interaction.user.id);
+  notes.push(`🌍 Langue des messages du bot : ${LANGUAGES[language].label}.`);
+  notes.push('Bienvenue, tickets, menus de rôles, vocaux temporaires et compteurs suivent cette langue. Les textes personnalisés et les noms des salons existants ne changent pas.');
+  await refreshServerContent(interaction.guild, notes);
+  refreshGuildCounters(interaction.guild).catch(() => null);
+  return null;
+};
+
 const handleReset = async (interaction, notes) => {
   const removed = deleteGuildProfile(interaction.guild.id);
   notes.push(removed ? '♻️ Personnalisation supprimée : les valeurs par défaut sont utilisées.' : 'Rien à réinitialiser.');
@@ -277,6 +294,14 @@ module.exports = {
         .setDescription('Lien https du site. Laisse vide pour arrêter la surveillance.')
         .setRequired(false)))
     .addSubcommand((subcommand) => subcommand
+      .setName('langue')
+      .setDescription('Langue des messages vus par les membres (bienvenue, tickets, rôles, vocaux, compteurs).')
+      .addStringOption((option) => option
+        .setName('valeur')
+        .setDescription('La langue du serveur.')
+        .setRequired(true)
+        .addChoices(...listLanguages().map((entry) => ({ name: entry.label, value: entry.value })))))
+    .addSubcommand((subcommand) => subcommand
       .setName('reinitialiser')
       .setDescription('Revenir aux valeurs par défaut (nom et icône du serveur).')),
   async autocomplete(interaction) {
@@ -318,6 +343,7 @@ module.exports = {
       logo: () => handleLogo(interaction, notes),
       bienvenue: () => handleWelcome(interaction, notes),
       site: () => handleSite(interaction, notes),
+      langue: () => handleLanguage(interaction, notes),
       reinitialiser: () => handleReset(interaction, notes),
     };
 

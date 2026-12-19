@@ -11,6 +11,12 @@ const logger = require('../utils/logger');
 const { createGuildEmbed, resolveGuildBranding } = require('./guildBranding');
 const { getGuildBinding, getGuildFeatures, updateGuildSetup } = require('./guildSetupStore');
 const { getStaffRoleIds, isStaffMember } = require('../utils/permissions');
+const { resolveGuildLanguage, resolveMemberLanguage, t } = require('../i18n');
+
+// Messages in the ticket and in the logs use the server's language; private
+// replies use the member's own Discord language when the bot speaks it.
+const say = (guild, key, values) => t(resolveGuildLanguage(guild), key, values);
+const tell = (interaction, key, values) => t(resolveMemberLanguage(interaction), key, values);
 
 /*
  * Private support tickets opened from a panel button. Each ticket is a text
@@ -76,16 +82,16 @@ const logToStaff = async (guild, payload) => {
   });
 };
 
-const formatTranscriptLine = (message) => {
+const formatTranscriptLine = (message, language = 'fr') => {
   const time = new Date(message.createdTimestamp).toISOString().replace('T', ' ').slice(0, 16);
-  const author = message.author?.tag || message.author?.username || 'inconnu';
+  const author = message.author?.tag || message.author?.username || t(language, 'ticket.unknown');
   const parts = [message.content || ''];
 
   (message.embeds || []).forEach((embed) => {
     parts.push(`[embed] ${[embed.title, embed.description].filter(Boolean).join(' — ')}`);
   });
   (message.attachments ? [...message.attachments.values()] : []).forEach((attachment) => {
-    parts.push(`[fichier] ${attachment.name} ${attachment.url}`);
+    parts.push(`[${t(language, 'ticket.file')}] ${attachment.name} ${attachment.url}`);
   });
 
   return `[${time} UTC] ${author} : ${parts.filter(Boolean).join(' ')}`;
@@ -94,7 +100,7 @@ const formatTranscriptLine = (message) => {
 /**
  * Reads the ticket history (oldest first) as plain text lines.
  */
-const buildTranscript = async (channel) => {
+const buildTranscript = async (channel, language = resolveGuildLanguage(channel?.guild)) => {
   const messages = [];
   let before;
 
@@ -115,7 +121,7 @@ const buildTranscript = async (channel) => {
 
   return messages
     .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
-    .map(formatTranscriptLine);
+    .map((message) => formatTranscriptLine(message, language));
 };
 
 const openTicket = async (interaction) => {
@@ -125,7 +131,7 @@ const openTicket = async (interaction) => {
     || (features.ticketPanels || [])[0];
 
   if (!panel) {
-    await interaction.reply({ content: 'Les tickets ne sont pas configurés sur ce serveur.', flags: MessageFlags.Ephemeral });
+    await interaction.reply({ content: tell(interaction, 'ticket.notConfigured'), flags: MessageFlags.Ephemeral });
     return;
   }
 
@@ -133,7 +139,7 @@ const openTicket = async (interaction) => {
   const existing = findOpenTicket(guild, interaction.user.id, categoryId);
 
   if (existing) {
-    await interaction.reply({ content: `Tu as déjà un ticket ouvert : ${existing}`, flags: MessageFlags.Ephemeral });
+    await interaction.reply({ content: tell(interaction, 'ticket.alreadyOpen', { channel: `${existing}` }), flags: MessageFlags.Ephemeral });
     return;
   }
 
@@ -147,7 +153,7 @@ const openTicket = async (interaction) => {
       name: `ticket-${number}`,
       type: ChannelType.GuildText,
       parent: categoryId || undefined,
-      topic: `Ticket de ${interaction.user.tag} · ${OWNER_MARKER}${interaction.user.id}`,
+      topic: `${say(guild, 'ticket.topic', { user: interaction.user.tag })} · ${OWNER_MARKER}${interaction.user.id}`,
       permissionOverwrites: [
         { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
         { id: interaction.user.id, allow: memberPermissions },
@@ -169,10 +175,10 @@ const openTicket = async (interaction) => {
         ticketEmbed(guild)
           .setTitle(`🎫 Ticket #${number}`)
           .setDescription([
-            `Bienvenue ${interaction.user} !`,
-            'Explique ta demande ici avec un maximum de détails : un membre de l\'équipe va te répondre.',
+            say(guild, 'ticket.greeting', { user: `${interaction.user}` }),
+            say(guild, 'ticket.explain'),
             '',
-            'Quand c\'est réglé, ferme le ticket avec le bouton ci-dessous.',
+            say(guild, 'ticket.closeHint'),
           ].join('\n'))
           .setFooter({ text: resolveGuildBranding(guild).footer }),
       ],
@@ -180,7 +186,7 @@ const openTicket = async (interaction) => {
         new ActionRowBuilder().addComponents(
           new ButtonBuilder()
             .setCustomId(TICKET_CLOSE_ID)
-            .setLabel('Fermer le ticket')
+            .setLabel(say(guild, 'ticket.closeButton'))
             .setEmoji('🔒')
             .setStyle(ButtonStyle.Danger),
         ),
@@ -188,21 +194,21 @@ const openTicket = async (interaction) => {
       allowedMentions: { users: [interaction.user.id], roles: staffRoleIds },
     });
 
-    await interaction.editReply({ content: `Ton ticket est ouvert : ${channel}` });
+    await interaction.editReply({ content: tell(interaction, 'ticket.opened', { channel: `${channel}` }) });
     await logToStaff(guild, {
       embeds: [
         ticketEmbed(guild)
-          .setTitle(`🎫 Ticket #${number} ouvert`)
+          .setTitle(say(guild, 'ticket.logOpened', { n: number }))
           .addFields(
-            { name: 'Membre', value: `${interaction.user} (${interaction.user.tag})`, inline: true },
-            { name: 'Salon', value: `${channel}`, inline: true },
+            { name: say(guild, 'ticket.member'), value: `${interaction.user} (${interaction.user.tag})`, inline: true },
+            { name: say(guild, 'ticket.channel'), value: `${channel}`, inline: true },
           ),
       ],
     });
     logger.info('Ticket opened', { guildId: guild.id, channelId: channel.id, userId: interaction.user.id });
   } catch (error) {
     logger.error('Ticket creation failed', { guildId: guild.id, error: error.message });
-    await interaction.editReply({ content: 'Le ticket n\'a pas pu être créé. Préviens un membre de l\'équipe.' });
+    await interaction.editReply({ content: tell(interaction, 'ticket.failed') });
   }
 };
 
@@ -213,15 +219,15 @@ const checkCanClose = (interaction) => {
   const ownerId = getOwnerId(interaction.channel);
 
   if (!ownerId) {
-    return 'Ce salon n\'est pas un ticket.';
+    return tell(interaction, 'ticket.notTicket');
   }
 
   if (interaction.user.id !== ownerId && !isStaffMember(interaction.member)) {
-    return 'Seuls l\'auteur du ticket et l\'équipe peuvent le fermer.';
+    return tell(interaction, 'ticket.notAllowed');
   }
 
   if (closingChannels.has(interaction.channel.id)) {
-    return 'Ce ticket est déjà en cours de fermeture.';
+    return tell(interaction, 'ticket.alreadyClosing');
   }
 
   return null;
@@ -239,12 +245,12 @@ const closeTicket = async (interaction) => {
   }
 
   await interaction.reply({
-    content: 'Fermer ce ticket ? Une copie de la conversation sera gardée par l\'équipe, puis le salon sera supprimé.',
+    content: tell(interaction, 'ticket.confirm'),
     components: [
       new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setCustomId(TICKET_CLOSE_CONFIRM_ID)
-          .setLabel('Oui, fermer')
+          .setLabel(tell(interaction, 'ticket.confirmButton'))
           .setEmoji('🔒')
           .setStyle(ButtonStyle.Danger),
       ),
@@ -267,24 +273,25 @@ const confirmCloseTicket = async (interaction) => {
   const number = getTicketNumber(channel) || channel.name;
   closingChannels.add(channel.id);
 
-  await interaction.reply({ content: `🔒 Ticket fermé par ${interaction.user}. Suppression dans ${CLOSE_DELAY_MS / 1000} secondes.` });
+  const language = resolveGuildLanguage(guild);
+  await interaction.reply({ content: t(language, 'ticket.closed', { user: `${interaction.user}`, seconds: CLOSE_DELAY_MS / 1000 }) });
 
   try {
-    const lines = await buildTranscript(channel);
+    const lines = await buildTranscript(channel, language);
     const header = [
-      `Transcription du ticket #${number} — ${guild.name}`,
-      `Ouvert par : ${ownerId} · Fermé par : ${interaction.user.tag} (${interaction.user.id})`,
-      `Fermé le : ${new Date().toISOString()}`,
+      t(language, 'ticket.transcriptTitle', { n: number, server: guild.name }),
+      `${t(language, 'ticket.openedBy')} : ${ownerId} · ${t(language, 'ticket.closedBy')} : ${interaction.user.tag} (${interaction.user.id})`,
+      `${t(language, 'ticket.closedAt')} : ${new Date().toISOString()}`,
       '',
     ];
     await logToStaff(guild, {
       embeds: [
         ticketEmbed(guild)
-          .setTitle(`🔒 Ticket #${number} fermé`)
+          .setTitle(t(language, 'ticket.logClosed', { n: number }))
           .addFields(
-            { name: 'Ouvert par', value: `<@${ownerId}>`, inline: true },
-            { name: 'Fermé par', value: `${interaction.user}`, inline: true },
-            { name: 'Messages', value: String(lines.length), inline: true },
+            { name: t(language, 'ticket.openedBy'), value: `<@${ownerId}>`, inline: true },
+            { name: t(language, 'ticket.closedBy'), value: `${interaction.user}`, inline: true },
+            { name: t(language, 'ticket.messages'), value: String(lines.length), inline: true },
           ),
       ],
       files: [

@@ -1,5 +1,6 @@
 const logger = require('../utils/logger');
 const { getGuildFeatures, listGuildSetupIds } = require('./guildSetupStore');
+const { LANGUAGES, resolveGuildLanguage } = require('../i18n');
 
 /*
  * Keeps counter channels up to date ("👥 Membres : 571").
@@ -15,7 +16,10 @@ const PERIODIC_REFRESH_MS = 15 * 60 * 1000;
 const lastRefreshAt = new Map();
 const pendingTimers = new Map();
 
-const formatCount = (value) => new Intl.NumberFormat('fr-FR').format(value).replace(/\u202f|\u00a0/g, ' ');
+// Thousands separators follow the server's language (1 250 / 1,250 / 1.250).
+const formatCount = (value, language = 'fr') => new Intl.NumberFormat(LANGUAGES[language]?.number || 'fr-FR')
+  .format(value)
+  .replace(/\u202f|\u00a0/g, ' ');
 
 const readCounterValues = async (guild) => {
   const values = {
@@ -45,6 +49,7 @@ const refreshGuildCounters = async (guild) => {
 
   lastRefreshAt.set(guild.id, Date.now());
   const values = await readCounterValues(guild);
+  const language = resolveGuildLanguage(guild);
   let updated = 0;
 
   for (const counter of counters) {
@@ -56,7 +61,7 @@ const refreshGuildCounters = async (guild) => {
     }
 
     const nextName = String(counter.format || '{count}')
-      .replace(/\{count\}/g, formatCount(values[counter.kind] ?? 0))
+      .replace(/\{count\}/g, formatCount(values[counter.kind] ?? 0, language))
       .slice(0, 100);
 
     if (channel.name === nextName) {

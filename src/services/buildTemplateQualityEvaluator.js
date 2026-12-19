@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { mentions } = require('../i18n/lexicon');
 
 const qualityDebugDirectoryPath = path.join(process.cwd(), 'debug', 'build-quality');
 const voicePermissions = new Set(['connect', 'speak']);
@@ -28,8 +29,18 @@ const entityText = (entity) => normalizeText([
   entity?.title,
 ].filter(Boolean).join(' '));
 
-const hasEntitySignal = (entities, aliases) => ensureArray(entities)
-  .some((entity) => aliases.some((alias) => entityText(entity).includes(normalizeText(alias))));
+const rawEntityText = (entity) => [entity?.id, entity?.key, entity?.name, entity?.description, entity?.topic, entity?.title]
+  .filter(Boolean).join(' ');
+
+// Alias list -> lexicon concepts, so names in any of the bot's 9 languages
+// (including Cyrillic, which normalizeText drops) count as signals.
+const conceptsByAliases = new Map();
+
+const hasEntitySignal = (entities, aliases) => {
+  const concepts = conceptsByAliases.get(aliases) || [];
+  return ensureArray(entities).some((entity) => aliases.some((alias) => entityText(entity).includes(normalizeText(alias)))
+    || concepts.some((concept) => mentions(concept, rawEntityText(entity))));
+};
 
 const addCheck = (checks, id, status, message) => {
   checks.push({ id, status, message });
@@ -70,6 +81,21 @@ const channelSignalAliases = {
   premium: ['premium', 'vip'],
   vip: ['vip'],
 };
+
+const signalConcepts = {
+  owner: ['owner'], admin: ['staff'], staff: ['staff'], player: ['esports'], creator: ['creator'],
+  premium: ['premium'], vip: ['premium'], partner: ['partner'], member: ['member'],
+  'public-community': ['member'], 'staff-operations': ['staff'], 'team-operations': ['esports', 'training'],
+  support: ['support'], onboarding: ['welcome', 'rules'], voice: ['voice'], 'premium-private': ['premium', 'private'],
+  'media-announcements': ['media', 'announcements'], welcome: ['welcome'], rules: ['rules'],
+  announcements: ['announcements'], media: ['media'], scrims: ['training'],
+};
+
+[roleSignalAliases, areaSignalAliases, channelSignalAliases].forEach((aliasesBySignal) => {
+  Object.entries(aliasesBySignal).forEach(([signal, aliases]) => {
+    conceptsByAliases.set(aliases, signalConcepts[signal] || []);
+  });
+});
 
 const getInternalId = (entity) => String(entity?.id || entity?.key || '').trim();
 
@@ -274,7 +300,8 @@ const evaluateBuildTemplateQuality = ({ normalizedBrief, template }) => {
     .some((hint) => ['private-staff-areas', 'premium-separation'].includes(hint));
 
   if (expectsPrivateAreas) {
-    const sensitiveChannels = channels.filter((channel) => /(staff|admin|premium|vip|private|prive)/.test(entityText(channel)));
+    const sensitiveChannels = channels.filter((channel) => /(staff|admin|premium|vip|private|prive)/.test(entityText(channel))
+      || ['staff', 'premium', 'private'].some((concept) => mentions(concept, rawEntityText(channel))));
     const unprotected = sensitiveChannels.filter((channel) => !hasEveryoneViewDeny(channel));
 
     if (!sensitiveChannels.length) {

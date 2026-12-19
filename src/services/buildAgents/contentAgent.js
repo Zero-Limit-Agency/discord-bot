@@ -1,4 +1,5 @@
 const { createAgentBrief } = require('../buildBriefNormalizer');
+const { languageInstruction } = require('../../i18n');
 
 const buildContentAgentRequest = ({ architecture, normalizedBrief, model, correctionNote = '' }) => ({
   model,
@@ -35,6 +36,7 @@ const buildContentAgentRequest = ({ architecture, normalizedBrief, model, correc
         JSON.stringify(architecture, null, 2),
         normalizedBrief ? '\nNormalized brief JSON:' : '',
         normalizedBrief ? JSON.stringify(createAgentBrief(normalizedBrief), null, 2) : '',
+        languageInstruction(normalizedBrief?.language),
         '',
         'Return this exact JSON shape:',
         '{',

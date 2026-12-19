@@ -509,7 +509,11 @@ const prepareServerUpdate = async ({
 
     // Required here to keep the module light for callers without AI.
     const editor = edit || require('./templateEditService').editTemplateWithAi;
-    const edited = await editor({ sourceTemplate: current.template, request });
+    const edited = await editor({
+      sourceTemplate: current.template,
+      request,
+      language: require('../i18n').resolveGuildLanguage(guild),
+    });
 
     if (!edited.ok) {
       return { ok: false, stage: 'ai', errors: edited.errors };

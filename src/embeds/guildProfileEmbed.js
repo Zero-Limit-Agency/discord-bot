@@ -1,6 +1,7 @@
 const { EmbedBuilder } = require('discord.js');
-const { DEFAULT_WELCOME, formatColor, readGuildProfile } = require('../services/guildProfileStore');
+const { formatColor, readGuildProfile } = require('../services/guildProfileStore');
 const { resolveGuildBranding } = require('../services/guildBranding');
+const { LANGUAGES, resolveGuildLanguage, t } = require('../i18n');
 
 /*
  * Shows what the bot uses for a server's own content, and where each value
@@ -13,6 +14,7 @@ const createGuildProfileEmbed = (guild, { title = 'Personnalisation du serveur',
   const profile = readGuildProfile(guild.id) || { branding: {}, welcome: {} };
   const branding = resolveGuildBranding(guild);
   const welcome = profile.welcome || {};
+  const language = resolveGuildLanguage(guild);
 
   const embed = new EmbedBuilder()
     .setColor(branding.color)
@@ -26,8 +28,9 @@ const createGuildProfileEmbed = (guild, { title = 'Personnalisation du serveur',
       { name: 'Bienvenue', value: welcome.enabled === false ? '❌ Désactivé' : '✅ Activé', inline: true },
       { name: 'Bannière de bienvenue', value: welcome.bannerUrl ? `[lien](${welcome.bannerUrl})` : 'Aucune', inline: true },
       { name: 'Site surveillé', value: profile.site?.url || 'Aucun', inline: true },
-      { name: 'Titre de bienvenue', value: `${welcome.title || DEFAULT_WELCOME.title}${origin(welcome.title)}`.slice(0, 1024) },
-      { name: 'Message de bienvenue', value: `${welcome.message || DEFAULT_WELCOME.message}${origin(welcome.message)}`.slice(0, 1024) },
+      { name: 'Langue', value: `${LANGUAGES[language].label}${origin(profile.language)}`, inline: true },
+      { name: 'Titre de bienvenue', value: `${welcome.title || t(language, 'welcome.title')}${origin(welcome.title)}`.slice(0, 1024) },
+      { name: 'Message de bienvenue', value: `${welcome.message || t(language, 'welcome.message')}${origin(welcome.message)}`.slice(0, 1024) },
     )
     .setFooter({ text: 'Variables : {membre} {pseudo} {serveur} {nombre}' });
 

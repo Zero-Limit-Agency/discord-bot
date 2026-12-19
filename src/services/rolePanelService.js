@@ -2,6 +2,7 @@ const { MessageFlags, PermissionFlagsBits } = require('discord.js');
 const logger = require('../utils/logger');
 const { getGuildFeatures } = require('./guildSetupStore');
 const { buildRolePanel } = require('./featurePanels');
+const { resolveMemberLanguage, t } = require('../i18n');
 
 /*
  * Self-assignable roles from a select menu. Only roles stored with the panel
@@ -35,7 +36,7 @@ const handleRoleSelect = async (interaction, panelIndex) => {
   const panel = (getGuildFeatures(interaction.guildId).rolePanels || [])[panelIndex];
 
   if (!panel || panel.channelId !== interaction.channelId) {
-    await interaction.reply({ content: 'Ce menu de rôles n\'est plus actif.', flags: MessageFlags.Ephemeral });
+    await interaction.reply({ content: t(resolveMemberLanguage(interaction), 'roles.inactive'), flags: MessageFlags.Ephemeral });
     return;
   }
 
@@ -77,12 +78,14 @@ const handleRoleSelect = async (interaction, panelIndex) => {
     .map((roleId) => interaction.guild.roles.cache.get(roleId))
     .filter((role) => role && member.roles.cache.has(role.id))
     .map((role) => role.name);
+  // A private answer: in the member's own Discord language when possible.
+  const language = resolveMemberLanguage(interaction);
   const lines = [
-    added.length ? `✅ Ajouté : ${added.join(', ')}` : null,
-    removed.length ? `➖ Retiré : ${removed.join(', ')}` : null,
-    refused.length ? `⚠️ Impossible : ${refused.join(', ')}` : null,
-    !added.length && !removed.length && !refused.length ? 'Aucun changement.' : null,
-    `\nTes rôles : ${current.length ? current.join(', ') : 'aucun'}`,
+    added.length ? t(language, 'roles.added', { roles: added.join(', ') }) : null,
+    removed.length ? t(language, 'roles.removed', { roles: removed.join(', ') }) : null,
+    refused.length ? t(language, 'roles.refused', { roles: refused.join(', ') }) : null,
+    !added.length && !removed.length && !refused.length ? t(language, 'roles.noChange') : null,
+    `\n${t(language, 'roles.yours', { roles: current.length ? current.join(', ') : t(language, 'roles.none') })}`,
   ].filter(Boolean);
   const feedback = { content: lines.join('\n'), flags: MessageFlags.Ephemeral };
   const refreshedPanel = typeof interaction.update === 'function'

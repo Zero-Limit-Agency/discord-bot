@@ -42,6 +42,9 @@ const { planServerFeatures } = require('../src/services/featurePlanner');
 const { applyServerUpdate, prepareServerUpdate } = require('../src/services/serverUpdateService');
 const { editTemplateWithAi } = require('../src/services/templateEditService');
 const { listTemplateFeatures } = require('../src/services/serverFeatures');
+const { buildTicketPanel, buildRolePanel } = require('../src/services/featurePanels');
+const { detectLanguage, localize, t } = require('../src/i18n');
+const { mentions } = require('../src/i18n/lexicon');
 
 const results = [];
 
@@ -384,7 +387,8 @@ const main = async () => {
     assert(planned.bindings.logsChannelId === 'logs' && byId('logs').categoryId === 'staff', 'logs channel not added in staff area');
     assert(byId('logs').permissions.some((entry) => entry.target === '@everyone' && entry.deny.includes('view_channel')), 'logs channel is not private');
     assert(byId('ouvrir-un-ticket')?.ticketPanel === true, 'ticket panel channel missing');
-    assert(byId('creer-un-vocal')?.tempVoice === true && byId('creer-un-vocal').categoryId === 'vocaux', 'voice hub missing');
+    assert(byId('creer-un-vocal')?.tempVoice?.name?.includes('{user}') && byId('creer-un-vocal').categoryId === 'vocaux', 'voice hub missing');
+    assert(planned.language === 'fr' && byId('creer-un-vocal').name === '➕ Créer un vocal', `planner language ${planned.language}`);
     assert(byId('roles')?.rolePanel?.roles.join(',') === 'notifs-lives,valorant,fortnite', JSON.stringify(byId('roles')?.rolePanel));
     assert(planned.channels.indexOf(byId('roles')) === planned.channels.indexOf(byId('reglement')) + 1, 'role menu not placed after the rules');
     assert(notes.length >= 5, notes.join(' / '));
@@ -809,6 +813,87 @@ const main = async () => {
     const orphan = calls.filter((call) => call.op === 'createChannel').at(-1);
     assert(orphan.options.name === '🎮 Salon de Flash', 'second channel not created');
     assert(calls.some((call) => call.op === 'deleteChannel' && call.id === orphan.id), 'orphan temporary channel kept');
+  });
+
+  await check('languages: requests understood in 9 languages, member texts follow /config langue', async () => {
+    const samples = {
+      fr: 'Fais-moi un serveur pour notre équipe esport avec des tickets',
+      en: 'Make me a server for our esports team with tickets and rules',
+      it: 'Crea un server per la nostra squadra con le regole e il supporto',
+      es: 'Hazme un servidor para nuestro equipo con las reglas y el soporte',
+      sv: 'Gör en server för vårt lag med regler och support',
+      pl: 'Zrób serwer dla naszej drużyny z zasadami i pomocą',
+      de: 'Erstelle einen Server für unser Team mit Regeln und Support',
+      nl: 'Maak een server voor ons team met de regels en een helpdesk',
+      ru: 'Сделай сервер для нашей команды с правилами и поддержкой',
+    };
+    Object.entries(samples).forEach(([language, text]) => {
+      assert(detectLanguage(text).language === language, `${language} detected as ${detectLanguage(text).language}`);
+    });
+    ['règlement', 'rules', 'regole', 'reglas', 'regler', 'zasady', 'regeln', 'regels', 'правила'].forEach((name) => {
+      assert(mentions('rules', name), `"${name}" not read as rules`);
+    });
+    assert(!mentions('logs', 'blog') && !mentions('roles', 'controle'), 'false positive in the lexicon');
+
+    // The planner names what it adds in the template's language.
+    const { template: russian } = planServerFeatures({
+      name: 'Клан',
+      roles: [{ id: 'admin', name: 'Админ', permissions: ['administrator'] }, { id: 'n', name: 'Уведомления' }, { id: 'g', name: 'Игры' }],
+      categories: [{ id: 'info', name: 'Информация' }, { id: 'staff', name: 'Модерация' }, { id: 'voice', name: 'Голос' }],
+      channels: [
+        { id: 'welcome', name: 'добро-пожаловать', type: 'text', categoryId: 'info' },
+        { id: 'rules', name: 'правила', type: 'text', categoryId: 'info' },
+        { id: 'v1', name: 'Комната 1', type: 'voice', categoryId: 'voice' },
+        { id: 'v2', name: 'Комната 2', type: 'voice', categoryId: 'voice' },
+      ],
+    }, { summary: 'Сервер для клана с поддержкой и тикетами' });
+    const names = russian.channels.map((channel) => channel.name);
+    assert(russian.language === 'ru' && russian.bindings.rulesChannelId === 'rules', `ru planner ${russian.language}`);
+    [t('ru', 'planner.ticketChannel'), t('ru', 'planner.rolesChannel'), t('ru', 'voice.hubName'), t('ru', 'planner.logsChannel')].forEach((name) => {
+      assert(names.includes(name), `missing "${name}" in ${names.join(', ')}`);
+    });
+
+    // /config langue: public texts in the server's language, private replies
+    // in the member's own language, custom texts kept.
+    const guildId = '223456789012345678';
+    const { guild } = createFakeGuild();
+    guild.id = guildId;
+    guild.name = 'Nova';
+    updateGuildProfile(guildId, (draft) => ({ ...draft, language: 'en' }));
+    assert(readGuildProfile(guildId).language === 'en', 'language not saved');
+
+    const features = getGuildFeatures(guildId);
+    // A panel stored with the French defaults is shown in English.
+    const defaultPanel = { ...features.ticketPanels[0], title: t('fr', 'ticket.panelTitle'), description: '', buttonLabel: t('fr', 'ticket.button') };
+    const ticketMessage = buildTicketPanel(defaultPanel, guild);
+    const ticketPanel = ticketMessage.embeds[0].toJSON();
+    assert(ticketPanel.title === t('en', 'ticket.panelTitle'), `ticket panel title ${ticketPanel.title}`);
+    assert(ticketPanel.description === t('en', 'ticket.panelDescription'), 'ticket panel description not translated');
+    assert(ticketMessage.components[0].components[0].data.label === t('en', 'ticket.button'), 'ticket button not translated');
+    assert(localize('en', 'ticket.panelTitle', 'Mon titre') === 'Mon titre', 'custom panel text replaced');
+    assert(localize('de', 'roles.panelDescription', t('fr', 'roles.panelDescription')) === t('de', 'roles.panelDescription'), 'default text not re-translated');
+
+    features.rolePanels[0].roleIds.forEach((id) => guild.roles.cache.set(id, { id, name: id }));
+    const rolePanel = buildRolePanel(features.rolePanels[0], 0, guild);
+    assert(rolePanel.components[0].components[0].data.placeholder === t('en', 'roles.placeholder'), 'role menu placeholder not translated');
+
+    const rulesChannel = await guild.channels.create({ name: 'rules', type: ChannelType.GuildText });
+    guild.rulesChannelId = rulesChannel.id;
+    const welcome = createWelcomeEmbed({
+      guild,
+      user: { username: 'nova', displayAvatarURL: () => null },
+      client: { user: null },
+      toString: () => '<@1>',
+    }, readGuildSetup(guildId)).toJSON();
+    assert(welcome.title === `Welcome to ${guild.name}!` || welcome.title.startsWith('Welcome'), `welcome title ${welcome.title}`);
+    assert(welcome.fields?.some((entry) => entry.name === t('en', 'welcome.rulesName')), 'welcome fields not translated');
+
+    let reply = null;
+    await handleRoleSelect({ guildId, channelId: 'elsewhere', locale: 'de', guild, values: [], reply: async (payload) => { reply = payload; } }, 0);
+    assert(reply.content === t('de', 'roles.inactive'), `member reply ${reply.content}`);
+    assert(formatCount(1250, 'en') === '1,250' && formatCount(1250, 'fr') === '1 250', `${formatCount(1250, 'en')} / ${formatCount(1250, 'fr')}`);
+
+    deleteGuildProfile(guildId);
   });
 
   await check('components route only the bot panels', async () => {

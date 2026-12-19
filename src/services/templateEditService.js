@@ -4,6 +4,8 @@ const discordTemplateSystemPrompt = require('../prompts/discordTemplateSystemPro
 const { generateText, getProviderLabel, isAiConfigured } = require('./ai/aiClient');
 const { extractStrictJsonObject } = require('../utils/buildJsonExtraction');
 const { planServerFeatures } = require('./featurePlanner');
+const { mentions } = require('../i18n/lexicon');
+const { detectLanguage, languageName, normalizeLanguage } = require('../i18n');
 
 /*
  * "Ajoute un pôle Valorant", "renomme le salon clips", "ajoute un salon
@@ -29,7 +31,7 @@ const listIds = (template) => new Set(['roles', 'categories', 'channels']
   .map((item) => item?.id || item?.key)
   .filter(Boolean));
 
-const editTemplateWithAi = async ({ sourceTemplate, request, generate = generateText }) => {
+const editTemplateWithAi = async ({ sourceTemplate, request, language = null, generate = generateText }) => {
   if (!isAiConfigured()) {
     return {
       ok: false,
@@ -37,11 +39,19 @@ const editTemplateWithAi = async ({ sourceTemplate, request, generate = generate
     };
   }
 
+  // The request may be written in another language than the server
+  // (an owner writing in French for an English server): new names follow
+  // the server, not the request.
+  const serverLanguage = normalizeLanguage(sourceTemplate?.language)
+    || normalizeLanguage(language)
+    || detectLanguage(request).language;
+  const languageRule = `The server is in ${languageName(serverLanguage)}: write every new or renamed name, topic and text in ${languageName(serverLanguage)}, whatever the language of the request, unless the request asks to change the language.`;
+
   const payload = {
     model: config.lmStudioModel || 'MODEL_NOT_CONFIGURED',
     temperature: 0.1,
     messages: [
-      { role: 'system', content: `${discordTemplateSystemPrompt}\n\n${EDIT_RULES}` },
+      { role: 'system', content: `${discordTemplateSystemPrompt}\n\n${EDIT_RULES}\n${languageRule}` },
       { role: 'user', content: `Requested change:\n${request}\n\nCurrent template JSON:\n${JSON.stringify(sourceTemplate)}` },
     ],
   };
@@ -64,7 +74,7 @@ const editTemplateWithAi = async ({ sourceTemplate, request, generate = generate
 
   // Losing most existing ids means the model rewrote the server instead of
   // editing it; applying that would recreate or orphan everything.
-  if (before.size >= 4 && kept < before.size / 2 && !/(supprim|retir|enl[eè]v|vide|remove|delete)/i.test(request)) {
+  if (before.size >= 4 && kept < before.size / 2 && !mentions('remove', request) && !/\bvide\b/i.test(request)) {
     logger.warn('AI edit dropped most existing ids', { before: before.size, kept });
     return {
       ok: false,
@@ -73,6 +83,10 @@ const editTemplateWithAi = async ({ sourceTemplate, request, generate = generate
   }
 
   // Keep the server's look unless the request changes it.
+  if (!normalizeLanguage(edited.language)) {
+    edited.language = serverLanguage;
+  }
+
   ['style', 'theme', 'branding'].forEach((key) => {
     if (sourceTemplate?.[key] !== undefined && edited[key] === undefined) {
       edited[key] = sourceTemplate[key];

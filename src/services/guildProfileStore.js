@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const config = require('../config');
 const logger = require('../utils/logger');
+const { normalizeLanguage } = require('../i18n/languages');
 
 /*
  * Per-server content profile: what members of THIS server see in the bot's
@@ -92,6 +93,13 @@ const sanitizeProfile = (raw = {}) => {
     profile.site = { url: siteUrl };
   }
 
+  // Language of what members see (welcome, tickets, role menus, counters).
+  const language = normalizeLanguage(raw.language);
+
+  if (language) {
+    profile.language = language;
+  }
+
   return profile;
 };
 
@@ -150,6 +158,7 @@ const updateGuildProfile = (guildId, mutate, updatedBy = null) => {
     branding: { ...current.branding },
     welcome: { ...current.welcome },
     ...(current.site ? { site: { ...current.site } } : {}),
+    ...(current.language ? { language: current.language } : {}),
   };
 
   try {
@@ -194,10 +203,13 @@ const seedGuildProfileFromTemplate = (guildId, template, updatedBy = null, { ove
       logoUrl: templateBranding.logoUrl,
     },
     welcome: templateWelcome,
+    language: template?.language,
   });
+  const current = readGuildProfile(guildId);
+  const needsLanguage = seed.language && !current?.language;
 
-  if (!Object.keys(seed.branding).length && !Object.keys(seed.welcome).length) {
-    return { ok: true, profile: readGuildProfile(guildId), seeded: false };
+  if (!Object.keys(seed.branding).length && !Object.keys(seed.welcome).length && !needsLanguage) {
+    return { ok: true, profile: current, seeded: false };
   }
 
   const result = updateGuildProfile(guildId, (draft) => {
@@ -207,7 +219,12 @@ const seedGuildProfileFromTemplate = (guildId, template, updatedBy = null, { ove
       branding.color = seed.branding.color;
     }
 
-    return { ...draft, branding, welcome: { ...seed.welcome, ...draft.welcome } };
+    return {
+      ...draft,
+      branding,
+      welcome: { ...seed.welcome, ...draft.welcome },
+      ...(draft.language || seed.language ? { language: draft.language || seed.language } : {}),
+    };
   }, updatedBy);
 
   return { ...result, seeded: result.ok };

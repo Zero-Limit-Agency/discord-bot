@@ -9,6 +9,8 @@
  * with the guild setup so the bot can run them later.
  */
 
+const { t } = require('../i18n');
+
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const cleanString = (value, max = 4000) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
@@ -50,6 +52,9 @@ const collectSetupFeatures = (template, created) => {
 
   const declared = listTemplateFeatures(template);
   const channelIdOf = (channel) => created.channels?.[channel.id] || null;
+  // Defaults are stored in the template's language; panels re-translate
+  // them at render time when the server's language changes.
+  const language = template.language || 'fr';
 
   declared.counters.forEach((channel) => {
     const channelId = channelIdOf(channel);
@@ -67,7 +72,7 @@ const collectSetupFeatures = (template, created) => {
       features.tempVoiceHubs.push({
         channelId,
         categoryId: created.categories?.[channel.categoryId] || null,
-        nameFormat: cleanString(options.name, 90) || '🔊 Salon de {user}',
+        nameFormat: cleanString(options.name, 90) || t(language, 'voice.channelName'),
         userLimit: clampLimit(options.userLimit),
       });
     }
@@ -81,10 +86,9 @@ const collectSetupFeatures = (template, created) => {
       features.ticketPanels.push({
         channelId,
         categoryId: created.categories?.[options.categoryId || channel.categoryId] || null,
-        title: cleanString(options.title, 256) || '🎫 Besoin d\'aide ?',
-        description: cleanString(options.description, 2000)
-          || 'Clique sur le bouton ci-dessous pour ouvrir un ticket privé avec l\'équipe.',
-        buttonLabel: cleanString(options.buttonLabel, 80) || 'Ouvrir un ticket',
+        title: cleanString(options.title, 256) || t(language, 'ticket.panelTitle'),
+        description: cleanString(options.description, 2000) || t(language, 'ticket.panelDescription'),
+        buttonLabel: cleanString(options.buttonLabel, 80) || t(language, 'ticket.button'),
       });
     }
   });
@@ -101,9 +105,8 @@ const collectSetupFeatures = (template, created) => {
       features.rolePanels.push({
         channelId,
         roleIds,
-        title: cleanString(options.title, 256) || '🎭 Choisis tes rôles',
-        description: cleanString(options.description, 2000)
-          || 'Sélectionne les rôles que tu veux dans le menu ci-dessous. Retire-les de la même façon.',
+        title: cleanString(options.title, 256) || t(language, 'roles.panelTitle'),
+        description: cleanString(options.description, 2000) || t(language, 'roles.panelDescription'),
       });
     }
   });

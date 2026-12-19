@@ -13,23 +13,28 @@
  * provider or Discord; the result goes through the normal validation.
  */
 
+const { mentions } = require('../i18n/lexicon');
+const { detectLanguage, normalizeLanguage, t } = require('../i18n');
+
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const asArray = (value) => (Array.isArray(value) ? value : []);
-const fold = (value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const refOf = (item) => item?.id || item?.key || null;
-const textOf = (item) => fold(`${item?.id || ''} ${item?.key || ''} ${item?.name || ''}`);
+const textOf = (item) => `${item?.id || ''} ${item?.key || ''} ${item?.name || ''}`;
 
+// Names are recognized in the 9 languages of the lexicon ("règles",
+// "regole", "zasady", "правила"...).
+const is = (concept) => ({ test: (text) => mentions(concept, text) });
 const PATTERNS = {
-  welcome: /(bienvenue|welcome|arrivee|arrivals?|accueil)/,
-  rules: /(regle|reglement|rules|charte)/,
-  logs: /(^|[\s-])(logs?|journal|audit|mod-?log)([\s-]|$)/,
-  support: /(ticket|support|aide|help|sav|contact|assistance)/,
-  roles: /(^|[\s-])(roles?|autoroles?|choix-?des-?roles|choisis)([\s-]|$)/,
-  hub: /(creer|create|cree-ton|join-?to-?create|nouveau-?vocal|\+|➕)/,
-  afk: /(afk|inactif)/,
-  staffCategory: /(staff|moderation|admin|equipe|direction|gestion|management)/,
-  staffRole: /(owner|fondat|founder|admin|modo|moderat|staff|gerant|manager|direction|support|helper|responsable)/,
-  optInRole: /(notif|ping|alerte|alert|annonce|news|evenement|event|live|stream|giveaway|fps|moba|battle|royale|jeu|jeux|game|gaming|valorant|fortnite|minecraft|league|lol|cs2|apex|rocket|fifa|fc2|overwatch|gta|rp|🔔|🎮)/,
+  welcome: is('welcome'),
+  rules: is('rules'),
+  logs: is('logs'),
+  support: is('support'),
+  roles: is('roles'),
+  hub: { test: (text) => mentions('hub', text) || /(cree-ton|nouveau-?vocal|join-?to-?create)/.test(text) },
+  afk: is('afk'),
+  staffCategory: { test: (text) => mentions('staff', text) || /(equipe|équipe)/i.test(text) },
+  staffRole: { test: (text) => mentions('staff', text) || mentions('owner', text) || /(gerant|gérant|manager|helper|responsable|support)/i.test(text) },
+  optInRole: { test: (text) => mentions('notification', text) || mentions('game', text) },
 };
 
 const STAFF_PERMISSIONS = ['manage_messages', 'manage_channels', 'manage_roles', 'kick_members', 'ban_members', 'moderate_members', 'manage_nicknames', 'administrator'];
@@ -39,7 +44,7 @@ const isText = (channel) => ['text', 'announcement', undefined, null, ''].includ
 const isVoice = (channel) => channel?.type === 'voice' || channel?.type === 'stage';
 const hasFeature = (channels, key) => channels.some((channel) => isPlainObject(channel) && channel[key]);
 
-const rolePermissions = (role) => asArray(role?.permissions).map((permission) => fold(permission));
+const rolePermissions = (role) => asArray(role?.permissions).map((permission) => String(permission || '').toLowerCase());
 
 const isStaffRole = (role) => rolePermissions(role).some((permission) => STAFF_PERMISSIONS.includes(permission))
   || PATTERNS.staffRole.test(textOf(role));
@@ -73,9 +78,13 @@ const planServerFeatures = (template, normalizedBrief = null) => {
   const channels = asArray(template.channels).map((channel) => (isPlainObject(channel) ? { ...channel } : channel));
   const bindings = isPlainObject(template.bindings) ? { ...template.bindings } : {};
   const usedIds = new Set([...roles, ...categories, ...channels].map(refOf).filter(Boolean));
-  const brief = fold([normalizedBrief?.summary, normalizedBrief?.rawText, normalizedBrief?.prompt, template.description]
-    .filter((value) => typeof value === 'string').join(' '));
+  const brief = [normalizedBrief?.summary, normalizedBrief?.rawText, normalizedBrief?.prompt, template.description]
+    .filter((value) => typeof value === 'string').join(' ');
   const firstCategoryId = refOf(categories[0]);
+  // What the planner adds is named in the server's language.
+  const language = normalizeLanguage(template.language)
+    || normalizeLanguage(normalizedBrief?.language)
+    || detectLanguage(brief).language;
 
   // Bindings: who powers welcome, rules, logs and staff permissions.
   const staffRoles = roles.filter(isStaffRole);
@@ -103,17 +112,17 @@ const planServerFeatures = (template, normalizedBrief = null) => {
   if (!logs && staffCategory && bindings.staffRoleIds?.length) {
     logs = {
       id: uniqueId('logs', usedIds),
-      name: 'logs',
+      name: t(language, 'planner.logsChannel'),
       type: 'text',
       categoryId: refOf(staffCategory),
-      topic: 'Journal du bot : tickets ouverts et fermés, avec leur transcription.',
+      topic: t(language, 'planner.logsTopic'),
       permissions: [
         { target: '@everyone', allow: [], deny: ['view_channel'] },
         ...bindings.staffRoleIds.map((roleId) => ({ target: roleId, allow: ['view_channel', 'read_message_history'], deny: ['send_messages'] })),
       ],
     };
     channels.push(logs);
-    notes.push('Salon #logs privé ajouté pour les transcriptions de tickets.');
+    notes.push(`Salon #${logs.name} privé ajouté pour les transcriptions de tickets.`);
   }
 
   if (!bindings.logsChannelId && logs) {
@@ -124,11 +133,11 @@ const planServerFeatures = (template, normalizedBrief = null) => {
   if (!hasFeature(channels, 'ticketPanel')) {
     let support = findChannel(channels, PATTERNS.support);
 
-    if (!support && /(ticket|support|sav|service client|aide aux membres)/.test(brief)) {
+    if (!support && (mentions('support', brief) || /(service client|aide aux membres)/i.test(brief))) {
       const supportCategory = categories.find((category) => PATTERNS.support.test(textOf(category)));
       support = {
         id: uniqueId('ouvrir-un-ticket', usedIds),
-        name: 'ouvrir-un-ticket',
+        name: t(language, 'planner.ticketChannel'),
         type: 'text',
         categoryId: refOf(supportCategory)
           || refOf(categories.find((category) => category !== staffCategory))
@@ -161,13 +170,13 @@ const planServerFeatures = (template, normalizedBrief = null) => {
     } else if (voiceRooms.length >= 2) {
       const created = {
         id: uniqueId('creer-un-vocal', usedIds),
-        name: '➕ Créer un vocal',
+        name: t(language, 'voice.hubName'),
         type: 'voice',
         categoryId: voiceRooms[0].categoryId || firstCategoryId,
-        tempVoice: true,
+        tempVoice: { name: t(language, 'voice.channelName', { user: '{user}' }) },
       };
       channels.splice(channels.indexOf(voiceRooms[0]), 0, created);
-      notes.push('Salon « ➕ Créer un vocal » ajouté : chaque membre peut ouvrir son propre vocal.');
+      notes.push(`Salon « ${created.name} » ajouté : chaque membre peut ouvrir son propre vocal.`);
     }
   }
 
@@ -181,7 +190,7 @@ const planServerFeatures = (template, normalizedBrief = null) => {
       if (!rolesChannel) {
         rolesChannel = {
           id: uniqueId('roles', usedIds),
-          name: 'rôles',
+          name: t(language, 'planner.rolesChannel'),
           type: 'text',
           categoryId: welcome?.categoryId || rules?.categoryId || firstCategoryId,
           permissions: [{ target: '@everyone', allow: ['view_channel', 'read_message_history'], deny: ['send_messages'] }],
@@ -191,8 +200,8 @@ const planServerFeatures = (template, normalizedBrief = null) => {
       }
 
       rolesChannel.rolePanel = {
-        title: '🎭 Choisis tes rôles',
-        description: 'Sélectionne tes jeux et tes notifications. Choisis un rôle à nouveau pour le retirer.',
+        title: t(language, 'roles.panelTitle'),
+        description: t(language, 'roles.panelDescription'),
         roles: optIn.map(refOf),
       };
       notes.push(`Menu de rôles dans #${rolesChannel.name} (${optIn.length} rôles).`);
@@ -202,6 +211,7 @@ const planServerFeatures = (template, normalizedBrief = null) => {
   return {
     template: {
       ...template,
+      language,
       channels,
       ...(Object.keys(bindings).length ? { bindings } : {}),
     },

@@ -4,6 +4,7 @@ const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const config = require('../config');
 const logger = require('../utils/logger');
 const { getGuildFeatures, listGuildSetupIds } = require('./guildSetupStore');
+const { localize, resolveGuildLanguage, t } = require('../i18n');
 
 /*
  * "Create your channel" voice hubs: joining a hub creates a personal voice
@@ -55,7 +56,8 @@ const getTrackedChannels = (guildId) => readStore()[guildId] || {};
 const findHub = (guildId, channelId) => (getGuildFeatures(guildId).tempVoiceHubs || [])
   .find((hub) => hub.channelId === channelId) || null;
 
-const sanitizeName = (value) => String(value || '').replace(/[\r\n]/g, ' ').trim().slice(0, 100) || 'Salon vocal';
+const sanitizeName = (value, language = 'fr') => String(value || '').replace(/[\r\n]/g, ' ').trim().slice(0, 100)
+  || t(language, 'voice.fallbackName');
 
 const createPersonalChannel = async (member, hub, hubChannel) => {
   const guild = member.guild;
@@ -73,7 +75,10 @@ const createPersonalChannel = async (member, hub, hubChannel) => {
     untrackChannel(guild.id, existingId);
   }
 
-  const name = sanitizeName(hub.nameFormat.replace(/\{user\}/g, member.displayName));
+  // A default name follows the server's language; a custom one is kept.
+  const language = resolveGuildLanguage(guild);
+  const nameFormat = localize(language, 'voice.channelName', hub.nameFormat);
+  const name = sanitizeName(nameFormat.replace(/\{user\}/g, member.displayName), language);
   const channel = await guild.channels.create({
     name,
     type: ChannelType.GuildVoice,

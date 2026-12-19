@@ -16,6 +16,7 @@
  */
 
 const { applyColorTheme } = require('./colorThemes');
+const { t } = require('../i18n');
 
 const DEFAULT_STYLE = 'zla';
 const DEFAULT_SEPARATOR_NAME = '━━━━━━━━━━━━━━';
@@ -404,7 +405,9 @@ const applyTemplateLayout = (template, options = {}) => {
       }
 
       const kind = COUNTER_KINDS.includes(requestedKind) ? requestedKind : 'members';
-      let name = cleanString(channel.name) || DEFAULT_COUNTER_NAMES[kind];
+      // Default names follow the template's language ("👥 Members: {count}").
+      let name = cleanString(channel.name)
+        || (template.language ? t(template.language, `counter.${kind}`) : DEFAULT_COUNTER_NAMES[kind]);
 
       if (!name.includes('{count}')) {
         name = `${name} {count}`;

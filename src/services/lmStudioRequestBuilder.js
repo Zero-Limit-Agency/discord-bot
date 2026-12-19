@@ -5,6 +5,7 @@ const logger = require('../utils/logger');
 const discordTemplateSystemPrompt = require('../prompts/discordTemplateSystemPrompt');
 const { loadAiSkillsBlock } = require('./aiSkillLoader');
 const { createAgentBrief } = require('./buildBriefNormalizer');
+const { languageInstruction } = require('../i18n');
 
 const debugDirectoryPath = path.join(process.cwd(), 'debug', 'build-requests');
 const finalPromptDebugDirectoryPath = path.join(process.cwd(), 'debug', 'build-final-prompts');
@@ -96,6 +97,7 @@ const formatNormalizedBriefSection = (normalizedBrief) => {
     `Constraints: ${agentBrief.constraints.join(' | ') || 'N/A'}`,
     `Assumptions: ${agentBrief.assumptions.join(' | ') || 'N/A'}`,
     `Contradictions: ${agentBrief.contradictions.join(' | ') || 'None detected'}`,
+    languageInstruction(agentBrief.language),
   ].join('\n');
 };
 

@@ -7,6 +7,7 @@ const {
 } = require('discord.js');
 const logger = require('../utils/logger');
 const { createGuildEmbed, resolveGuildBranding } = require('./guildBranding');
+const { localize, resolveGuildLanguage, t } = require('../i18n');
 
 /*
  * Posts the interactive panels declared by a template (ticket button, role
@@ -24,23 +25,28 @@ const canPostIn = (channel, botMember) => {
     && permissions.has(PermissionFlagsBits.EmbedLinks));
 };
 
-const buildTicketPanel = (panel, guild = null) => ({
-  embeds: [
-    createGuildEmbed(guild)
-      .setTitle(panel.title)
-      .setDescription(panel.description)
-      .setFooter({ text: resolveGuildBranding(guild).footer }),
-  ],
-  components: [
-    new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId(TICKET_OPEN_ID)
-        .setLabel(panel.buttonLabel)
-        .setEmoji('🎫')
-        .setStyle(ButtonStyle.Primary),
-    ),
-  ],
-});
+// Default texts follow the server's language; custom texts are kept.
+const buildTicketPanel = (panel, guild = null) => {
+  const language = resolveGuildLanguage(guild);
+
+  return {
+    embeds: [
+      createGuildEmbed(guild)
+        .setTitle(localize(language, 'ticket.panelTitle', panel.title))
+        .setDescription(localize(language, 'ticket.panelDescription', panel.description))
+        .setFooter({ text: resolveGuildBranding(guild).footer }),
+    ],
+    components: [
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(TICKET_OPEN_ID)
+          .setLabel(localize(language, 'ticket.button', panel.buttonLabel))
+          .setEmoji('🎫')
+          .setStyle(ButtonStyle.Primary),
+      ),
+    ],
+  };
+};
 
 const buildRolePanel = (panel, panelIndex, guild) => {
   const roles = panel.roleIds
@@ -51,18 +57,20 @@ const buildRolePanel = (panel, panelIndex, guild) => {
     return null;
   }
 
+  const language = resolveGuildLanguage(guild);
+
   return {
     embeds: [
       createGuildEmbed(guild)
-        .setTitle(panel.title)
-        .setDescription(panel.description)
-        .setFooter({ text: 'Choisis un rôle pour l\'ajouter, choisis-le à nouveau pour le retirer.' }),
+        .setTitle(localize(language, 'roles.panelTitle', panel.title))
+        .setDescription(localize(language, 'roles.panelDescription', panel.description))
+        .setFooter({ text: t(language, 'roles.footer') }),
     ],
     components: [
       new ActionRowBuilder().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId(`${ROLE_SELECT_PREFIX}${panelIndex}`)
-          .setPlaceholder('Ajouter ou retirer un rôle')
+          .setPlaceholder(t(language, 'roles.placeholder'))
           .setMinValues(1)
           .setMaxValues(roles.length)
           .addOptions(roles.map((role) => ({ label: role.name.slice(0, 100), value: role.id }))),
