@@ -206,9 +206,18 @@ const fetchFeedItems = async (feed) => {
   };
 };
 
+const feedFailures = new Map();
+
+const markFeedHealthy = (feed) => {
+  if (feedFailures.delete(feed.url)) {
+    logger.info('Social feed is reachable again', { platform: feed.platform, username: feed.username });
+  }
+};
+
 const processFeed = async (feed, channel, store, isFirstRun) => {
   try {
     const { parsedFeed, items } = await fetchFeedItems(feed);
+    markFeedHealthy(feed);
     const posts = items
       .map((item) => normalizePost(feed, parsedFeed, item))
       .filter(Boolean);
@@ -262,7 +271,13 @@ const processFeed = async (feed, channel, store, isFirstRun) => {
       });
     }
   } catch (error) {
-    logger.error('Failed to process social feed', {
+    // Log a failing feed once, not every check, until it changes or recovers.
+    if (feedFailures.get(feed.url) === error.message) {
+      return;
+    }
+
+    feedFailures.set(feed.url, error.message);
+    logger.error('Failed to process social feed (next identical failures are not logged)', {
       platform: feed.platform,
       username: feed.username,
       url: feed.url,
