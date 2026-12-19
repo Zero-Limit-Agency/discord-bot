@@ -1,5 +1,6 @@
 const {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   ChannelType,
@@ -16,11 +17,15 @@ const { getStaffRoleIds, isStaffMember } = require('../utils/permissions');
  * Private support tickets opened from a panel button. Each ticket is a text
  * channel only the member, the staff roles and the bot can see.
  * The owner is stored in the channel topic so nothing else needs saving.
+ * Closing asks for a confirmation, then posts a transcript in the staff logs
+ * channel before deleting the ticket.
  */
 
 const TICKET_CLOSE_ID = 'ticket:close';
+const TICKET_CLOSE_CONFIRM_ID = 'ticket:close-confirm';
 const OWNER_MARKER = 'ticket-owner:';
 const CLOSE_DELAY_MS = 5000;
+const TRANSCRIPT_MESSAGE_LIMIT = 500;
 
 const memberPermissions = [
   PermissionFlagsBits.ViewChannel,
@@ -30,8 +35,15 @@ const memberPermissions = [
   PermissionFlagsBits.EmbedLinks,
 ];
 
+const closingChannels = new Set();
+
 const getOwnerId = (channel) => {
   const match = new RegExp(`${OWNER_MARKER}(\\d+)`).exec(channel?.topic || '');
+  return match ? match[1] : null;
+};
+
+const getTicketNumber = (channel) => {
+  const match = /(\d{4,})$/.exec(channel?.name || '');
   return match ? match[1] : null;
 };
 
@@ -39,6 +51,7 @@ const findOpenTicket = (guild, userId, categoryId) => guild.channels.cache.find(
   channel.type === ChannelType.GuildText
   && (!categoryId || channel.parentId === categoryId)
   && getOwnerId(channel) === userId
+  && !closingChannels.has(channel.id)
 )) || null;
 
 const nextTicketNumber = (guildId) => {
@@ -49,7 +62,9 @@ const nextTicketNumber = (guildId) => {
   return record ? record.ticketCounter : Date.now() % 10000;
 };
 
-const logToStaff = async (guild, message) => {
+const ticketEmbed = () => new EmbedBuilder().setColor(config.branding.color).setTimestamp();
+
+const logToStaff = async (guild, payload) => {
   const logsChannelId = getGuildBinding(guild.id, 'logsChannelId');
 
   if (!logsChannelId) {
@@ -57,7 +72,51 @@ const logToStaff = async (guild, message) => {
   }
 
   const channel = guild.channels.cache.get(logsChannelId);
-  await channel?.send?.({ content: message, allowedMentions: { parse: [] } }).catch(() => null);
+  await channel?.send?.({ ...payload, allowedMentions: { parse: [] } }).catch((error) => {
+    logger.warn('Ticket log could not be posted', { guildId: guild.id, error: error.message });
+  });
+};
+
+const formatTranscriptLine = (message) => {
+  const time = new Date(message.createdTimestamp).toISOString().replace('T', ' ').slice(0, 16);
+  const author = message.author?.tag || message.author?.username || 'inconnu';
+  const parts = [message.content || ''];
+
+  (message.embeds || []).forEach((embed) => {
+    parts.push(`[embed] ${[embed.title, embed.description].filter(Boolean).join(' — ')}`);
+  });
+  (message.attachments ? [...message.attachments.values()] : []).forEach((attachment) => {
+    parts.push(`[fichier] ${attachment.name} ${attachment.url}`);
+  });
+
+  return `[${time} UTC] ${author} : ${parts.filter(Boolean).join(' ')}`;
+};
+
+/**
+ * Reads the ticket history (oldest first) as plain text lines.
+ */
+const buildTranscript = async (channel) => {
+  const messages = [];
+  let before;
+
+  while (messages.length < TRANSCRIPT_MESSAGE_LIMIT) {
+    const batch = await channel.messages.fetch({ limit: 100, before }).catch(() => null);
+
+    if (!batch || !batch.size) {
+      break;
+    }
+
+    messages.push(...batch.values());
+    before = batch.last().id;
+
+    if (batch.size < 100) {
+      break;
+    }
+  }
+
+  return messages
+    .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
+    .map(formatTranscriptLine);
 };
 
 const openTicket = async (interaction) => {
@@ -108,10 +167,15 @@ const openTicket = async (interaction) => {
     await channel.send({
       content: `${interaction.user}${staffRoleIds.length ? ` · ${staffRoleIds.map((roleId) => `<@&${roleId}>`).join(' ')}` : ''}`,
       embeds: [
-        new EmbedBuilder()
-          .setColor(config.branding.color)
+        ticketEmbed()
           .setTitle(`🎫 Ticket #${number}`)
-          .setDescription('Explique ta demande ici, un membre de l\'équipe va te répondre.\nQuand c\'est réglé, ferme le ticket avec le bouton ci-dessous.'),
+          .setDescription([
+            `Bienvenue ${interaction.user} !`,
+            'Explique ta demande ici avec un maximum de détails : un membre de l\'équipe va te répondre.',
+            '',
+            'Quand c\'est réglé, ferme le ticket avec le bouton ci-dessous.',
+          ].join('\n'))
+          .setFooter(guild.name ? { text: guild.name } : null),
       ],
       components: [
         new ActionRowBuilder().addComponents(
@@ -126,7 +190,16 @@ const openTicket = async (interaction) => {
     });
 
     await interaction.editReply({ content: `Ton ticket est ouvert : ${channel}` });
-    await logToStaff(guild, `🎫 Ticket #${number} ouvert par ${interaction.user.tag} (${channel}).`);
+    await logToStaff(guild, {
+      embeds: [
+        ticketEmbed()
+          .setTitle(`🎫 Ticket #${number} ouvert`)
+          .addFields(
+            { name: 'Membre', value: `${interaction.user} (${interaction.user.tag})`, inline: true },
+            { name: 'Salon', value: `${channel}`, inline: true },
+          ),
+      ],
+    });
     logger.info('Ticket opened', { guildId: guild.id, channelId: channel.id, userId: interaction.user.id });
   } catch (error) {
     logger.error('Ticket creation failed', { guildId: guild.id, error: error.message });
@@ -134,34 +207,112 @@ const openTicket = async (interaction) => {
   }
 };
 
-const closeTicket = async (interaction) => {
-  const channel = interaction.channel;
-  const ownerId = getOwnerId(channel);
+/**
+ * Returns an error message when the user may not close this ticket.
+ */
+const checkCanClose = (interaction) => {
+  const ownerId = getOwnerId(interaction.channel);
 
   if (!ownerId) {
-    await interaction.reply({ content: 'Ce salon n\'est pas un ticket.', flags: MessageFlags.Ephemeral });
-    return;
+    return 'Ce salon n\'est pas un ticket.';
   }
 
   if (interaction.user.id !== ownerId && !isStaffMember(interaction.member)) {
-    await interaction.reply({ content: 'Seuls l\'auteur du ticket et l\'équipe peuvent le fermer.', flags: MessageFlags.Ephemeral });
+    return 'Seuls l\'auteur du ticket et l\'équipe peuvent le fermer.';
+  }
+
+  if (closingChannels.has(interaction.channel.id)) {
+    return 'Ce ticket est déjà en cours de fermeture.';
+  }
+
+  return null;
+};
+
+/**
+ * First click on "Fermer le ticket": asks for a private confirmation.
+ */
+const closeTicket = async (interaction) => {
+  const refusal = checkCanClose(interaction);
+
+  if (refusal) {
+    await interaction.reply({ content: refusal, flags: MessageFlags.Ephemeral });
     return;
   }
 
-  await interaction.reply({ content: `🔒 Ticket fermé par ${interaction.user}. Suppression dans 5 secondes.` });
-  await logToStaff(interaction.guild, `🔒 ${channel.name} fermé par ${interaction.user.tag}.`);
+  await interaction.reply({
+    content: 'Fermer ce ticket ? Une copie de la conversation sera gardée par l\'équipe, puis le salon sera supprimé.',
+    components: [
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(TICKET_CLOSE_CONFIRM_ID)
+          .setLabel('Oui, fermer')
+          .setEmoji('🔒')
+          .setStyle(ButtonStyle.Danger),
+      ),
+    ],
+    flags: MessageFlags.Ephemeral,
+  });
+};
+
+const confirmCloseTicket = async (interaction) => {
+  const refusal = checkCanClose(interaction);
+
+  if (refusal) {
+    await interaction.reply({ content: refusal, flags: MessageFlags.Ephemeral });
+    return;
+  }
+
+  const channel = interaction.channel;
+  const guild = interaction.guild;
+  const ownerId = getOwnerId(channel);
+  const number = getTicketNumber(channel) || channel.name;
+  closingChannels.add(channel.id);
+
+  await interaction.reply({ content: `🔒 Ticket fermé par ${interaction.user}. Suppression dans ${CLOSE_DELAY_MS / 1000} secondes.` });
+
+  try {
+    const lines = await buildTranscript(channel);
+    const header = [
+      `Transcription du ticket #${number} — ${guild.name}`,
+      `Ouvert par : ${ownerId} · Fermé par : ${interaction.user.tag} (${interaction.user.id})`,
+      `Fermé le : ${new Date().toISOString()}`,
+      '',
+    ];
+    await logToStaff(guild, {
+      embeds: [
+        ticketEmbed()
+          .setTitle(`🔒 Ticket #${number} fermé`)
+          .addFields(
+            { name: 'Ouvert par', value: `<@${ownerId}>`, inline: true },
+            { name: 'Fermé par', value: `${interaction.user}`, inline: true },
+            { name: 'Messages', value: String(lines.length), inline: true },
+          ),
+      ],
+      files: [
+        new AttachmentBuilder(Buffer.from([...header, ...lines].join('\n'), 'utf8'), { name: `ticket-${number}.txt` }),
+      ],
+    });
+  } catch (error) {
+    logger.warn('Ticket transcript failed', { guildId: guild.id, channelId: channel.id, error: error.message });
+  }
+
   logger.info('Ticket closed', { guildId: interaction.guildId, channelId: channel.id, userId: interaction.user.id });
 
   setTimeout(() => {
-    channel.delete(`Ticket closed by ${interaction.user.tag}`).catch((error) => {
-      logger.warn('Ticket channel could not be deleted', { channelId: channel.id, error: error.message });
-    });
+    channel.delete(`Ticket closed by ${interaction.user.tag}`)
+      .catch((error) => {
+        logger.warn('Ticket channel could not be deleted', { channelId: channel.id, error: error.message });
+      })
+      .finally(() => closingChannels.delete(channel.id));
   }, CLOSE_DELAY_MS);
 };
 
 module.exports = {
+  TICKET_CLOSE_CONFIRM_ID,
   TICKET_CLOSE_ID,
+  buildTranscript,
   closeTicket,
+  confirmCloseTicket,
   getOwnerId,
   openTicket,
 };
