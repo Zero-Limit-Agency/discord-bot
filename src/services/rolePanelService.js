@@ -1,10 +1,16 @@
 const { MessageFlags, PermissionFlagsBits } = require('discord.js');
 const logger = require('../utils/logger');
 const { getGuildFeatures } = require('./guildSetupStore');
+const { buildRolePanel } = require('./featurePanels');
 
 /*
  * Self-assignable roles from a select menu. Only roles stored with the panel
  * can be given, and never a role carrying moderation or admin permissions.
+ *
+ * The menu is shared by every member, so it cannot show each member's own
+ * roles: picking a role toggles it (added if missing, removed if present),
+ * and roles left unpicked are never touched. The panel is re-rendered after
+ * each use so the menu is cleared for the next pick.
  */
 
 const dangerousPermissions = [
@@ -42,16 +48,11 @@ const handleRoleSelect = async (interaction, panelIndex) => {
   for (const roleId of panel.roleIds) {
     const role = interaction.guild.roles.cache.get(roleId);
 
-    if (!role) {
+    if (!role || !selected.has(roleId)) {
       continue;
     }
 
-    const hasRole = member.roles.cache.has(roleId);
-    const wantsRole = selected.has(roleId);
-
-    if (hasRole === wantsRole) {
-      continue;
-    }
+    const wantsRole = !member.roles.cache.has(roleId);
 
     if (!isSelfAssignable(role)) {
       refused.push(role.name);
@@ -72,16 +73,29 @@ const handleRoleSelect = async (interaction, panelIndex) => {
     }
   }
 
+  const current = panel.roleIds
+    .map((roleId) => interaction.guild.roles.cache.get(roleId))
+    .filter((role) => role && member.roles.cache.has(role.id))
+    .map((role) => role.name);
   const lines = [
     added.length ? `✅ Ajouté : ${added.join(', ')}` : null,
     removed.length ? `➖ Retiré : ${removed.join(', ')}` : null,
     refused.length ? `⚠️ Impossible : ${refused.join(', ')}` : null,
+    !added.length && !removed.length && !refused.length ? 'Aucun changement.' : null,
+    `\nTes rôles : ${current.length ? current.join(', ') : 'aucun'}`,
   ].filter(Boolean);
+  const feedback = { content: lines.join('\n'), flags: MessageFlags.Ephemeral };
+  const refreshedPanel = typeof interaction.update === 'function'
+    ? buildRolePanel(panel, panelIndex, interaction.guild)
+    : null;
 
-  await interaction.reply({
-    content: lines.join('\n') || 'Aucun changement.',
-    flags: MessageFlags.Ephemeral,
-  });
+  if (refreshedPanel) {
+    // Re-render the shared panel (clears the menu), then answer privately.
+    await interaction.update(refreshedPanel);
+    await interaction.followUp(feedback);
+  } else {
+    await interaction.reply(feedback);
+  }
   logger.info('Role panel used', { guildId: interaction.guildId, userId: interaction.user.id, added: added.length, removed: removed.length });
 };
 

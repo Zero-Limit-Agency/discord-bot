@@ -57,14 +57,15 @@ const buildRolePanel = (panel, panelIndex, guild) => {
       new EmbedBuilder()
         .setColor(config.branding.color)
         .setTitle(panel.title)
-        .setDescription(panel.description),
+        .setDescription(panel.description)
+        .setFooter({ text: 'Choisis un rôle pour l\'ajouter, choisis-le à nouveau pour le retirer.' }),
     ],
     components: [
       new ActionRowBuilder().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId(`${ROLE_SELECT_PREFIX}${panelIndex}`)
-          .setPlaceholder('Choisis tes rôles')
-          .setMinValues(0)
+          .setPlaceholder('Ajouter ou retirer un rôle')
+          .setMinValues(1)
           .setMaxValues(roles.length)
           .addOptions(roles.map((role) => ({ label: role.name.slice(0, 100), value: role.id }))),
       ),
