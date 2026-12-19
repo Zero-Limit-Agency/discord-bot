@@ -12,6 +12,7 @@ const { getGuildFeatures, listGuildSetupIds } = require('./guildSetupStore');
  */
 
 const getStorePath = () => path.join(config.dataDir, 'temp-voice.json');
+const creating = new Set();
 
 const readStore = () => {
   try {
@@ -101,14 +102,17 @@ const createPersonalChannel = async (member, hub, hubChannel) => {
   });
 
   trackChannel(guild.id, channel.id, member.id);
+  logger.info('Temporary voice channel created', { guildId: guild.id, channelId: channel.id, ownerId: member.id });
 
   try {
     await member.voice.setChannel(channel, 'Moved to temporary voice channel');
   } catch (error) {
+    // The member left the hub before the move: nobody will ever join or
+    // leave this channel, so no voice event would delete it.
     logger.warn('Member could not be moved to temporary channel', { guildId: guild.id, error: error.message });
+    await deleteIfEmpty(channel);
   }
 
-  logger.info('Temporary voice channel created', { guildId: guild.id, channelId: channel.id, ownerId: member.id });
   return channel;
 };
 
@@ -149,10 +153,21 @@ const handleVoiceStateUpdate = async (oldState, newState) => {
     return;
   }
 
+  // Joining the hub twice quickly must not create two channels.
+  const creationKey = `${guild.id}:${newState.member.id}`;
+
+  if (creating.has(creationKey)) {
+    return;
+  }
+
+  creating.add(creationKey);
+
   try {
     await createPersonalChannel(newState.member, hub, newState.channel);
   } catch (error) {
     logger.error('Temporary voice channel creation failed', { guildId: guild.id, error: error.message });
+  } finally {
+    creating.delete(creationKey);
   }
 };
 
