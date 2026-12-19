@@ -22,7 +22,7 @@ const { prepareServerSetup, runServerSetup } = require('../src/services/serverSe
 const { clearGuildSetupCache, getGuildFeatures, readGuildSetup } = require('../src/services/guildSetupStore');
 const { formatCount, refreshGuildCounters } = require('../src/services/counterService');
 const { isSelfAssignable, handleRoleSelect } = require('../src/services/rolePanelService');
-const { getOwnerId, openTicket } = require('../src/services/ticketService');
+const { closeTicket, confirmCloseTicket, getOwnerId, openTicket } = require('../src/services/ticketService');
 const { handleVoiceStateUpdate } = require('../src/services/tempVoiceService');
 const { findComponentHandler } = require('../src/components');
 const { createServerPreviewEmbed } = require('../src/embeds/serverSetupEmbeds');
@@ -314,21 +314,36 @@ const main = async () => {
     const roles = collection(panel.roleIds.map((id) => [id, { id, name: id, ...role([]) }]));
     const outsideRoleId = 'not-in-panel';
     const memberRoles = collection([[panel.roleIds[1], {}]]);
-    memberRoles.add = async (target) => { added.push(target.id); };
-    memberRoles.remove = async (target) => { removed.push(target.id); };
-    let reply = null;
-    await handleRoleSelect({
+    memberRoles.add = async (target) => { added.push(target.id); memberRoles.set(target.id, {}); };
+    memberRoles.remove = async (target) => { removed.push(target.id); memberRoles.delete(target.id); };
+    const select = (values, extra = {}) => ({
       guildId,
       channelId: panel.channelId,
       user: { id: '888' },
       guild: { roles: { cache: roles } },
       member: { roles: Object.assign(memberRoles, { cache: memberRoles }) },
-      values: [panel.roleIds[0], outsideRoleId],
-      reply: async (payload) => { reply = payload; },
-    }, 0);
+      values,
+      ...extra,
+    });
+
+    // Picking a role the member lacks adds it; unpicked roles are untouched.
+    let reply = null;
+    await handleRoleSelect(select([panel.roleIds[0], outsideRoleId], { reply: async (payload) => { reply = payload; } }), 0);
     assert(JSON.stringify(added) === JSON.stringify([panel.roleIds[0]]), `added ${added}`);
+    assert(removed.length === 0, `unpicked role removed: ${removed}`);
+    assert(reply && reply.content.includes('Ajouté') && reply.content.includes('Tes rôles'), 'no confirmation');
+
+    // Picking a role the member already has removes it, and the shared
+    // panel is re-rendered before the private answer.
+    let updated = null;
+    let followUp = null;
+    await handleRoleSelect(select([panel.roleIds[1]], {
+      update: async (payload) => { updated = payload; },
+      followUp: async (payload) => { followUp = payload; },
+    }), 0);
     assert(JSON.stringify(removed) === JSON.stringify([panel.roleIds[1]]), `removed ${removed}`);
-    assert(reply && reply.content.includes('Ajouté'), 'no confirmation');
+    assert(updated && updated.components?.length, 'panel not re-rendered');
+    assert(followUp && followUp.content.includes('Retiré') && followUp.flags, 'no private confirmation');
 
     let wrongChannelReply = null;
     await handleRoleSelect({ guildId, channelId: 'elsewhere', values: [], reply: async (payload) => { wrongChannelReply = payload; } }, 0);
@@ -354,6 +369,7 @@ const main = async () => {
       editReply: async (payload) => { replies.push(payload); },
     };
     await openTicket(interaction);
+    assert(replies.some((payload) => String(payload.content).includes('ouvert')), `ticket not confirmed: ${JSON.stringify(replies)}`);
     const created = calls.filter((call) => call.op === 'createChannel' && call.options.name.startsWith('ticket-'));
     assert(created.length === 1 && created[0].options.name === 'ticket-0001', created.map((call) => call.options.name).join(','));
     assert(created[0].options.parent === panel.categoryId, 'ticket not in its category');
@@ -363,6 +379,40 @@ const main = async () => {
     await openTicket(interaction);
     assert(calls.filter((call) => call.op === 'createChannel' && call.options.name.startsWith('ticket-')).length === 1, 'second ticket opened');
     assert(replies[replies.length - 1].content.includes('déjà'), 'no duplicate warning');
+
+    // Closing asks for a confirmation, then posts a transcript in the logs.
+    const ticketChannel = guild.channels.cache.get(created[0].id);
+    const history = collection([
+      ['m2', { id: 'm2', createdTimestamp: 2000, author: { tag: 'staff' }, content: 'Réglé !', embeds: [], attachments: collection() }],
+      ['m1', { id: 'm1', createdTimestamp: 1000, author: { tag: 'joueur' }, content: 'Bonjour', embeds: [], attachments: collection() }],
+    ]);
+    history.last = () => Array.from(history.values()).at(-1);
+    ticketChannel.messages = { fetch: async () => history };
+    const closeReplies = [];
+    const closer = {
+      ...interaction,
+      channel: ticketChannel,
+      member: { permissions: { has: () => false }, roles: { cache: collection() } },
+      user: { id: '555000555000555000', tag: 'joueur', toString: () => '<@555>' },
+      reply: async (payload) => { closeReplies.push(payload); },
+    };
+    await closeTicket(closer);
+    assert(closeReplies[0]?.components?.length && closeReplies[0].flags, 'close did not ask for a confirmation');
+    assert(!calls.some((call) => call.op === 'deleteChannel' && call.id === ticketChannel.id), 'ticket deleted without confirmation');
+
+    const stranger = { ...closer, user: { id: '999', tag: 'autre' }, reply: async (payload) => { closeReplies.push(payload); } };
+    await confirmCloseTicket(stranger);
+    assert(closeReplies[closeReplies.length - 1].content.includes('Seuls'), 'a stranger could close the ticket');
+
+    await confirmCloseTicket(closer);
+    const logsChannel = guild.channels.cache.get(readGuildSetup(guild.id).bindings.logsChannelId);
+    const transcript = logsChannel.sent.find((message) => message.files?.length);
+    assert(transcript, 'no transcript posted in the logs channel');
+    const text = transcript.files[0].attachment.toString('utf8');
+    assert(text.indexOf('Bonjour') < text.indexOf('Réglé'), 'transcript not in chronological order');
+
+    await confirmCloseTicket(closer);
+    assert(closeReplies[closeReplies.length - 1].content.includes('déjà'), 'ticket closed twice');
   });
 
   await check('temporary voice: joining the hub creates a channel, leaving it empty deletes it', async () => {
@@ -386,6 +436,13 @@ const main = async () => {
 
     await handleVoiceStateUpdate({ guild, channelId: created.id, channel: guild.channels.cache.get(created.id) }, { guild, channelId: null, member });
     assert(calls.some((call) => call.op === 'deleteChannel' && call.id === created.id), 'empty temporary channel kept');
+
+    // The member left the hub before being moved: the new channel is removed.
+    const leaver = { ...member, id: '778', displayName: 'Flash', voice: { setChannel: async () => { throw new Error('Target user is not connected to voice.'); } } };
+    await handleVoiceStateUpdate({ guild, channelId: null }, { guild, channelId: hub.channelId, channel: hubChannel, member: leaver });
+    const orphan = calls.filter((call) => call.op === 'createChannel').at(-1);
+    assert(orphan.options.name === '🎮 Salon de Flash', 'second channel not created');
+    assert(calls.some((call) => call.op === 'deleteChannel' && call.id === orphan.id), 'orphan temporary channel kept');
   });
 
   await check('components route only the bot panels', async () => {
@@ -393,6 +450,7 @@ const main = async () => {
     const menu = (customId) => ({ customId, isButton: () => false, isStringSelectMenu: () => true });
     assert(findComponentHandler(button('ticket:open')), 'ticket open not routed');
     assert(findComponentHandler(button('ticket:close')), 'ticket close not routed');
+    assert(findComponentHandler(button('ticket:close-confirm')), 'ticket close confirmation not routed');
     assert(findComponentHandler(menu('roles:select:0')), 'role menu not routed');
     assert(!findComponentHandler(button('server:setup:confirm')), 'command collector button hijacked');
     assert(!findComponentHandler(menu('roles:select:x')), 'bad role menu id accepted');

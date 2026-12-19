@@ -170,9 +170,11 @@ Presets: `zla` (`╭・📢 INFORMATIONS` / `📜・règles`), `pipe`, `point`, 
 
 ### Live features
 Add one of these keys to a channel:
-- `"tempVoice": { "name": "🎮 Salon de {user}", "userLimit": 5 }` on a voice channel: joining it creates a personal voice channel (the owner can rename, move and mute), deleted once empty.
-- `"ticketPanel": { "title", "description", "buttonLabel", "categoryId" }` on a text channel: posts a button that opens a private `ticket-0001` channel for the member and the staff roles. Opening and closing are logged in `bindings.logsChannelId`.
-- `"rolePanel": { "title", "description", "roles": ["role-id", ...] }` on a text channel: posts a menu to pick up to 25 roles. Roles with admin or moderation permissions are never given.
+- `"tempVoice": { "name": "🎮 Salon de {user}", "userLimit": 5 }` on a voice channel: joining it creates a personal voice channel (the owner can rename, move and mute), deleted once empty. If the member leaves before being moved, the new channel is removed right away.
+- `"ticketPanel": { "title", "description", "buttonLabel", "categoryId" }` on a text channel: posts a button that opens a private `ticket-0001` channel for the member and the staff roles. Closing asks for a confirmation; a transcript (`ticket-0001.txt`) is then posted in `bindings.logsChannelId`, where openings and closings are logged too.
+- `"rolePanel": { "title", "description", "roles": ["role-id", ...] }` on a text channel: posts a menu of up to 25 roles. Picking a role toggles it (added if missing, removed if present); roles left unpicked are never touched. Roles with admin or moderation permissions are never given.
+
+Members who join a server built by the bot get a French welcome embed in the welcome channel, pointing to the rules (`settings.rulesChannelId`), the role menu and the ticket channel. Other servers keep the Zero Limit Agency welcome.
 
 The bot needs **Move Members** for temporary voice channels (Administrator covers it). The `GuildVoiceStates` intent is used; it is not privileged, nothing to enable in the Developer Portal.
 
