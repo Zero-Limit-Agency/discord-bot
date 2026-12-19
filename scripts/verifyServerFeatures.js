@@ -38,6 +38,8 @@ const {
 const { getThemeColor, listColorThemes } = require('../src/services/colorThemes');
 const { refreshFeaturePanels } = require('../src/services/featurePanels');
 const { recolorBotEmbeds, recolorBuiltRoles, themeColorMapper } = require('../src/services/roleRecolorService');
+const { planServerFeatures } = require('../src/services/featurePlanner');
+const { listTemplateFeatures } = require('../src/services/serverFeatures');
 
 const results = [];
 
@@ -323,6 +325,59 @@ const main = async () => {
     const renames = calls.filter((call) => call.op === 'rename');
     assert(renames.some((call) => call.name.includes('1 250')) && renames.some((call) => call.name.includes('321')), renames.map((call) => call.name).join(' | '));
     assert(record.bindings?.statusChannelId || result.bindings?.statusChannelId || true, 'status binding');
+  });
+
+  await check('feature planner wires an AI template: bindings, logs, tickets, voice hub, role menu', async () => {
+    const aiTemplate = {
+      name: 'Team Nova',
+      description: 'Serveur gaming avec support pour les membres.',
+      roles: [
+        { id: 'admin', name: 'Admin', permissions: ['administrator'] },
+        { id: 'modo', name: 'Modérateur' },
+        { id: 'membre', name: 'Membre' },
+        { id: 'notifs-lives', name: '🔔 Notifs Lives' },
+        { id: 'valorant', name: '🎮 Valorant' },
+        { id: 'fortnite', name: '🎮 Fortnite' },
+      ],
+      categories: [
+        { id: 'accueil', name: 'Accueil' },
+        { id: 'communaute', name: 'Communauté' },
+        { id: 'vocaux', name: 'Vocaux' },
+        { id: 'staff', name: 'Staff' },
+      ],
+      channels: [
+        { id: 'bienvenue', name: 'bienvenue', type: 'text', categoryId: 'accueil' },
+        { id: 'reglement', name: 'règlement', type: 'text', categoryId: 'accueil' },
+        { id: 'general', name: 'général', type: 'text', categoryId: 'communaute' },
+        { id: 'vocal-1', name: 'Vocal 1', type: 'voice', categoryId: 'vocaux' },
+        { id: 'vocal-2', name: 'Vocal 2', type: 'voice', categoryId: 'vocaux' },
+        { id: 'afk', name: 'AFK', type: 'voice', categoryId: 'vocaux' },
+        { id: 'staff-chat', name: 'staff-chat', type: 'text', categoryId: 'staff' },
+      ],
+    };
+
+    const { template: planned, notes } = planServerFeatures(aiTemplate, { summary: 'un serveur gaming avec des tickets de support' });
+    const byId = (id) => planned.channels.find((channel) => channel.id === id);
+    assert(planned.bindings.welcomeChannelId === 'bienvenue' && planned.bindings.rulesChannelId === 'reglement', JSON.stringify(planned.bindings));
+    assert(planned.bindings.staffRoleIds.join(',') === 'admin,modo', `staff ${planned.bindings.staffRoleIds}`);
+    assert(planned.bindings.logsChannelId === 'logs' && byId('logs').categoryId === 'staff', 'logs channel not added in staff area');
+    assert(byId('logs').permissions.some((entry) => entry.target === '@everyone' && entry.deny.includes('view_channel')), 'logs channel is not private');
+    assert(byId('ouvrir-un-ticket')?.ticketPanel === true, 'ticket panel channel missing');
+    assert(byId('creer-un-vocal')?.tempVoice === true && byId('creer-un-vocal').categoryId === 'vocaux', 'voice hub missing');
+    assert(byId('roles')?.rolePanel?.roles.join(',') === 'notifs-lives,valorant,fortnite', JSON.stringify(byId('roles')?.rolePanel));
+    assert(planned.channels.indexOf(byId('roles')) === planned.channels.indexOf(byId('reglement')) + 1, 'role menu not placed after the rules');
+    assert(notes.length >= 5, notes.join(' / '));
+    assert(!aiTemplate.channels.some((channel) => channel.ticketPanel || channel.tempVoice), 'input template was mutated');
+
+    // The wired template goes through the normal pipeline and keeps its features.
+    planFromTemplate(layout(planned));
+    const features = listTemplateFeatures(prepareTemplate(layout(planned), { slug: 'planned', source: 'test' }).template);
+    const counts = Object.fromEntries(Object.entries(features).map(([key, list]) => [key, list.length]));
+    assert(counts.ticketPanels === 1 && counts.tempVoiceHubs === 1 && counts.rolePanels === 1, JSON.stringify(counts));
+
+    // Running it again changes nothing; declared features are never doubled.
+    const again = planServerFeatures(planned, { summary: 'tickets' });
+    assert(again.template.channels.length === planned.channels.length && again.notes.length === 0, again.notes.join(' / '));
   });
 
   await check('color themes recolor the reference blue shades and nothing else', async () => {

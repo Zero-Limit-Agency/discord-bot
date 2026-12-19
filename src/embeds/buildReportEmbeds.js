@@ -3,6 +3,7 @@ const {
 } = require('discord.js');
 const config = require('../config');
 const logger = require('../utils/logger');
+const { getProviderLabel } = require('../services/ai/aiClient');
 const {
   createTemplatePreviewEmbed,
   createTemplateExecutionPlanEmbed,
@@ -176,7 +177,7 @@ const createReportErrorEmbed = ({ pipelineMode, generatedTemplate, errorMessage 
 const createTimeoutEmbed = (result, lmStudio) => new EmbedBuilder()
   .setColor(config.branding.color)
   .setTitle(safeEmbedTitle('BUILD TIMEOUT'))
-  .setDescription(safeEmbedDescription('LM Studio a mis trop de temps a repondre.'))
+  .setDescription(safeEmbedDescription(`${getProviderLabel()} a mis trop de temps à répondre.`))
   .addFields(
     safeEmbedField('Provider', result?.request?.target?.provider || 'lm-studio', true),
     safeEmbedField('LM Studio Call', 'Timeout', true),
@@ -522,10 +523,13 @@ const createBuildEmbed = (result, report = null) => {
     .setTitle(safeEmbedTitle('BUILD PREPARED'))
     .setDescription(safeEmbedDescription(
       lmStudio.enabled
-        ? 'The LM Studio local request was prepared and executed. The generated template was analyzed through the local preview, plan, payload and dry-run pipeline.'
-        : 'The LM Studio local request was prepared successfully. LM Studio is currently disabled, so no generation was executed.',
+        ? `${getProviderLabel()} a généré le modèle. Il a été vérifié (aperçu, plan, payloads et simulation) sans rien toucher sur le serveur.`
+        : 'La requête est prête, mais aucune IA n\'est configurée : rien n\'a été généré.',
     ))
     .addFields(
+      ...(generatedTemplate?.featureNotes?.length
+        ? [safeEmbedField('Fonctions branchées', generatedTemplate.featureNotes.map((note) => `• ${note}`).join('\n'), false)]
+        : []),
       safeEmbedField('Pipeline Mode', pipelineMeta?.mode || 'single', true),
       safeEmbedField('Template Status', templateStatus, true),
       safeEmbedField('Dry Run Status', dryRunStatus || 'Not run', true),

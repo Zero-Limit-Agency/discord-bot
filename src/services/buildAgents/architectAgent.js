@@ -1,4 +1,5 @@
 const { createAgentBrief } = require('../buildBriefNormalizer');
+const serverCapabilities = require('../../prompts/serverCapabilities');
 
 const BASE_SYSTEM_LINES = [
   'You are the Architect Agent for Discord server generation.',
@@ -7,7 +8,7 @@ const BASE_SYSTEM_LINES = [
   'Do not add prose before or after the JSON.',
   'Keep the structure high-level but complete enough to be usable.',
   'Do not generate detailed permission overwrites yet.',
-  'Use supported channel types only: text, voice, announcement, forum.',
+  serverCapabilities,
   'Use stable ids/keys in kebab-case.',
   'Never use placeholders like role-1, channel-1, category-1 when a real semantic id is possible.',
   'Every role, category, and channel must have a stable id and key.',

@@ -14,6 +14,7 @@ const {
 const {
   buildServerPlan,
 } = require('../services/serverGenerator');
+const { planServerFeatures } = require('../services/featurePlanner');
 const {
   buildDiscordPayloads,
 } = require('../services/discordPayloadBuilder');
@@ -68,7 +69,14 @@ const processTemplateCandidate = async (templateObject, rawText, normalizedBrief
 
   const normalizedTemplate = normalizedResult.normalizedTemplate;
   const repairResult = repairTemplate(normalizedTemplate);
-  const repairedTemplate = repairResult.ok ? repairResult.repairedTemplate : normalizedTemplate;
+  // Wires the bot's live features (welcome, tickets, voice hub, role menu,
+  // staff and logs) into whatever structure the AI produced.
+  const planned = planServerFeatures(repairResult.ok ? repairResult.repairedTemplate : normalizedTemplate, normalizedBrief);
+  const repairedTemplate = planned.template;
+
+  if (planned.notes.length) {
+    logger.info('Build features planned', { count: planned.notes.length, notes: planned.notes.join(' | ') });
+  }
   const validation = validateTemplate(repairedTemplate);
   const qualityEvaluation = evaluateBuildTemplateQuality({
     normalizedBrief,
@@ -118,6 +126,7 @@ const processTemplateCandidate = async (templateObject, rawText, normalizedBrief
     normalizationWarnings: normalizedResult.normalizationWarnings,
     normalizationStatus: normalizedResult.normalizationWarnings.length ? 'Applied' : 'Not needed',
     repairWarnings: repairResult.repairWarnings || [],
+    featureNotes: planned.notes,
     repairStatus: repairResult.ok
       ? (repairResult.repairWarnings.length ? 'Applied' : 'Not needed')
       : 'Failed',
