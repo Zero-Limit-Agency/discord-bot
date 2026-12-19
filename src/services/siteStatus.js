@@ -1,14 +1,28 @@
 const config = require('../config');
 const logger = require('../utils/logger');
-const { findChannelBinding } = require('./guildSetupStore');
+const { getGuildBinding, findChannelBinding } = require('./guildSetupStore');
+const { listGuildProfileIds, readGuildProfile } = require('./guildProfileStore');
 
-const getStatusChannelId = () => config.statusChannelId || findChannelBinding('statusChannelId');
+/*
+ * Site status channels: a locked channel renamed to online / maintenance /
+ * offline according to a website.
+ * - the home server watches SITE_STATUS_URL (STATUS_CHANNEL_ID or its
+ *   builder status channel);
+ * - every other server can watch its own site with /config site, shown in
+ *   the status channel its builder created.
+ * Each channel is renamed only when its status changes (Discord allows
+ * about two renames per 10 minutes).
+ */
 
 const STATUS_CHANNEL_NAMES = {
   online: '\u{1F7E2}\u30FBsite-online',
   maintenance: '\u{1F7E0}\u30FBsite-maintenance',
   offline: '\u{1F534}\u30FBsite-offline',
 };
+
+const REQUEST_TIMEOUT_MS = 10000;
+
+const getHomeStatusChannelId = () => config.statusChannelId || findChannelBinding('statusChannelId');
 
 const normalizeStatus = (value) => {
   if (!value) {
@@ -45,68 +59,105 @@ const getStatusFromResponse = async (response) => {
   return response.ok ? 'online' : 'offline';
 };
 
-const fetchSiteStatus = async () => {
-  if (!config.siteStatusUrl) {
+const fetchSiteStatus = async (url = config.siteStatusUrl) => {
+  if (!url) {
     return null;
   }
 
-  const response = await fetch(config.siteStatusUrl, {
-    headers: {
-      'user-agent': 'zero-limit-agency-discord-bot',
-      accept: 'application/json, text/plain;q=0.9, */*;q=0.8',
-    },
-  });
+  try {
+    const response = await fetch(url, {
+      headers: {
+        'user-agent': 'zero-limit-discord-bot',
+        accept: 'application/json, text/plain;q=0.9, */*;q=0.8',
+      },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
 
-  return getStatusFromResponse(response);
+    return getStatusFromResponse(response);
+  } catch (error) {
+    // Unreachable site (DNS, timeout, TLS): shown as offline.
+    logger.warn('Site could not be reached', { url, error: error.message });
+    return 'offline';
+  }
 };
 
-const renameStatusChannel = async (client, status) => {
-  const statusChannelId = getStatusChannelId();
+/**
+ * Every (site, channel) pair to watch. A channel is never watched twice.
+ */
+const listStatusTargets = () => {
+  const targets = [];
+  const usedChannels = new Set();
+  const homeChannelId = getHomeStatusChannelId();
 
-  if (!statusChannelId) {
-    logger.warn('Skipping site status channel update because no status channel is configured');
+  if (config.siteStatusUrl && homeChannelId) {
+    targets.push({ guildId: config.guildId || null, url: config.siteStatusUrl, channelId: homeChannelId });
+    usedChannels.add(homeChannelId);
+  }
+
+  listGuildProfileIds().forEach((guildId) => {
+    const url = readGuildProfile(guildId)?.site?.url;
+    const channelId = url ? getGuildBinding(guildId, 'statusChannelId') : null;
+
+    if (url && channelId && !usedChannels.has(channelId)) {
+      targets.push({ guildId, url, channelId });
+      usedChannels.add(channelId);
+    }
+  });
+
+  return targets;
+};
+
+const renameStatusChannel = async (client, target, status) => {
+  const channel = await client.channels.fetch(target.channelId).catch(() => null);
+
+  if (!channel || !channel.manageable) {
+    logger.warn('Status channel not found or not manageable', { guildId: target.guildId, channelId: target.channelId });
     return;
   }
 
-  const channel = await client.channels.fetch(statusChannelId).catch(() => null);
-
-  if (!channel || !channel.manageable) {
-    logger.warn('Status channel not found or not manageable', { channelId: statusChannelId });
+  if (target.guildId && channel.guildId && channel.guildId !== target.guildId) {
+    logger.warn('Status channel belongs to another server, skipped', { guildId: target.guildId, channelId: channel.id });
     return;
   }
 
   const nextName = STATUS_CHANNEL_NAMES[status] || STATUS_CHANNEL_NAMES.offline;
 
   if (channel.name === nextName) {
-    logger.info('Status channel already up to date', { status, channelId: channel.id });
     return;
   }
 
-  await channel.setName(nextName, 'Zero Limit site status update');
-  logger.info('Status channel renamed', { channelId: channel.id, status, nextName });
+  await channel.setName(nextName, 'Site status update');
+  logger.info('Status channel renamed', { guildId: channel.guildId, channelId: channel.id, status, nextName });
 };
 
 const runSiteStatusCheck = async (client) => {
-  if (!config.siteStatusUrl) {
-    logger.warn('Skipping site status check because SITE_STATUS_URL is missing');
+  const targets = listStatusTargets();
+
+  if (!targets.length) {
     return;
   }
 
-  try {
-    const status = await fetchSiteStatus();
-    await renameStatusChannel(client, status);
-    logger.info('Site status check completed', { status });
-  } catch (error) {
-    logger.error('Site status check failed', { error: error.message });
+  for (const target of targets) {
+    try {
+      const status = await fetchSiteStatus(target.url);
+      await renameStatusChannel(client, target, status);
+      logger.info('Site status check completed', { guildId: target.guildId, status });
+    } catch (error) {
+      logger.error('Site status check failed', { guildId: target.guildId, error: error.message });
+    }
   }
 };
 
 const startSiteStatusMonitor = async (client) => {
-  if (!config.siteStatusUrl || !getStatusChannelId()) {
-    logger.warn('Site status monitor started in safe mode', {
-      hasUrl: Boolean(config.siteStatusUrl),
-      hasChannelId: Boolean(getStatusChannelId()),
+  const targets = listStatusTargets();
+
+  if (!targets.length) {
+    logger.warn('Site status monitor started in safe mode (no site to watch yet)', {
+      hasHomeUrl: Boolean(config.siteStatusUrl),
+      hasHomeChannel: Boolean(getHomeStatusChannelId()),
     });
+  } else {
+    logger.info('Site status monitor started', { sites: targets.length });
   }
 
   await runSiteStatusCheck(client);
@@ -119,8 +170,10 @@ const startSiteStatusMonitor = async (client) => {
 };
 
 module.exports = {
-  normalizeStatus,
+  STATUS_CHANNEL_NAMES,
   fetchSiteStatus,
+  listStatusTargets,
+  normalizeStatus,
   runSiteStatusCheck,
   startSiteStatusMonitor,
 };

@@ -25,6 +25,7 @@ const createGuildProfileEmbed = (guild, { title = 'Personnalisation du serveur',
       { name: 'Logo', value: profile.branding.logoUrl ? `[lien](${profile.branding.logoUrl})` : 'Icône du serveur *(par défaut)*', inline: true },
       { name: 'Bienvenue', value: welcome.enabled === false ? '❌ Désactivé' : '✅ Activé', inline: true },
       { name: 'Bannière de bienvenue', value: welcome.bannerUrl ? `[lien](${welcome.bannerUrl})` : 'Aucune', inline: true },
+      { name: 'Site surveillé', value: profile.site?.url || 'Aucun', inline: true },
       { name: 'Titre de bienvenue', value: `${welcome.title || DEFAULT_WELCOME.title}${origin(welcome.title)}`.slice(0, 1024) },
       { name: 'Message de bienvenue', value: `${welcome.message || DEFAULT_WELCOME.message}${origin(welcome.message)}`.slice(0, 1024) },
     )

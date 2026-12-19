@@ -3,6 +3,7 @@ const path = require('node:path');
 const { MessageFlags } = require('discord.js');
 const logger = require('../utils/logger');
 const { findComponentHandler } = require('../components');
+const { isHomeGuild } = require('../utils/homeGuild');
 
 const globalCrashDebugDirectoryPath = path.join(process.cwd(), 'debug', 'global-command-crashes');
 
@@ -98,6 +99,18 @@ module.exports = {
 
     if (!command) {
       logger.warn('Received unknown command interaction', { command: interaction.commandName });
+      return;
+    }
+
+    if (command.homeOnly && !isHomeGuild(interaction.guildId)) {
+      await interaction.reply({
+        content: 'Cette commande n\'est pas disponible sur ce serveur.',
+        flags: MessageFlags.Ephemeral,
+      }).catch(() => null);
+      logger.warn('Home-only command refused outside the home server', {
+        command: interaction.commandName,
+        guildId: interaction.guildId,
+      });
       return;
     }
 

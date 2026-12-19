@@ -19,7 +19,9 @@ const { buildExecutionPlanFromPayloadResult } = require('../src/services/discord
 const { executeTemplateRunFromPlan } = require('../src/services/discordTemplateRunner');
 const { createLiveDiscordExecutionAdapter } = require('../src/services/executionAdapters/discordLiveExecutionAdapter');
 const { prepareServerSetup, runServerSetup } = require('../src/services/serverSetupService');
-const { clearGuildSetupCache, getGuildFeatures, readGuildSetup } = require('../src/services/guildSetupStore');
+const { clearGuildSetupCache, getGuildFeatures, readGuildSetup, saveGuildSetup } = require('../src/services/guildSetupStore');
+const config = require('../src/config');
+const { STATUS_CHANNEL_NAMES, listStatusTargets, runSiteStatusCheck } = require('../src/services/siteStatus');
 const { formatCount, refreshGuildCounters } = require('../src/services/counterService');
 const { isSelfAssignable, handleRoleSelect } = require('../src/services/rolePanelService');
 const { closeTicket, confirmCloseTicket, getOwnerId, openTicket } = require('../src/services/ticketService');
@@ -401,6 +403,47 @@ const main = async () => {
     const bareWelcome = createWelcomeEmbed({ ...member, guild: bare }, null).toJSON();
     assert(bareWelcome.title === 'Bienvenue sur Serveur Nu !', bareWelcome.title);
     assert(deleteGuildProfile(guild.id) && !readGuildProfile(guild.id), 'profile reset failed');
+  });
+
+  await check('site status: each client server watches its own site, never the home one', async () => {
+    const clientGuildId = '423456789012345678';
+    saveGuildSetup({
+      guildId: clientGuildId,
+      templateSlug: 'test',
+      runtimeRefs: { FUTURE_CHANNEL_status: '523456789012345678' },
+      bindings: { statusChannelId: 'status' },
+    });
+    assert(!listStatusTargets().some((target) => target.guildId === clientGuildId), 'client watched without a site');
+
+    updateGuildProfile(clientGuildId, (draft) => ({ ...draft, site: { url: 'https://client.example' } }));
+    const target = listStatusTargets().find((entry) => entry.guildId === clientGuildId);
+    assert(target && target.url === 'https://client.example' && target.channelId === '523456789012345678', JSON.stringify(target));
+    assert(!listStatusTargets().some((entry) => entry.guildId === clientGuildId && entry.url === config.siteStatusUrl && config.siteStatusUrl), 'home site leaked');
+
+    const renamed = [];
+    const channel = { id: '523456789012345678', guildId: clientGuildId, name: 'statut', manageable: true, setName: async (name) => { renamed.push(name); channel.name = name; } };
+    const fakeClient = { channels: { fetch: async (id) => (id === channel.id ? channel : null) } };
+    const realFetch = global.fetch;
+    global.fetch = async (url) => {
+      const up = url === 'https://client.example';
+      return { ok: up, status: up ? 200 : 503, headers: { get: () => 'text/html' } };
+    };
+
+    try {
+      await runSiteStatusCheck(fakeClient);
+      assert(renamed.at(-1) === STATUS_CHANNEL_NAMES.online, `renamed ${renamed.join(',')}`);
+      await runSiteStatusCheck(fakeClient);
+      assert(renamed.length === 1, 'unchanged status renamed the channel again');
+      updateGuildProfile(clientGuildId, (draft) => ({ ...draft, site: { url: 'https://down.example' } }));
+      await runSiteStatusCheck(fakeClient);
+      assert(renamed.at(-1) === STATUS_CHANNEL_NAMES.maintenance, `503 gave ${renamed.at(-1)}`);
+    } finally {
+      global.fetch = realFetch;
+    }
+
+    const commands = ['rulesPost', 'linksPost', 'howToUsePost'].map((file) => require(`../src/commands/${file}`));
+    assert(commands.every((command) => command.homeOnly === true), 'Zero Limit post commands must be home-only');
+    assert(!require('../src/commands/config').homeOnly && !require('../src/commands/server').homeOnly, 'shared commands marked home-only');
   });
 
   await check('counter values are read and formatted in French', async () => {

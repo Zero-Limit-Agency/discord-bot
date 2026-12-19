@@ -6,7 +6,7 @@ const {
   SlashCommandBuilder,
 } = require('discord.js');
 const config = require('../config');
-const { isStaffMember } = require('../utils/permissions');
+const { canUseServerBuilder, isStaffMember } = require('../utils/permissions');
 const logger = require('../utils/logger');
 const { saveGuildSetup } = require('../services/guildSetupStore');
 const { publishFeaturePanels } = require('../services/featurePanels');
@@ -110,9 +110,9 @@ module.exports = {
       .setDescription('Delete everything created by this run if a creation step fails (default: true).')
       .setRequired(false)),
   async execute(interaction) {
-    if (!isStaffMember(interaction.member)) {
+    if (!isStaffMember(interaction.member) || !canUseServerBuilder(interaction.user.id)) {
       await interaction.reply({
-        content: 'You do not have permission to use this command.',
+        content: 'Tu n\'as pas la permission d\'utiliser cette commande.',
         flags: MessageFlags.Ephemeral,
       });
       return;

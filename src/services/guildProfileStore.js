@@ -85,6 +85,13 @@ const sanitizeProfile = (raw = {}) => {
   if (bannerUrl && isHttpUrl(bannerUrl)) profile.welcome.bannerUrl = bannerUrl;
   if (welcome.enabled === false) profile.welcome.enabled = false;
 
+  // Website watched by the site status channel of this server.
+  const siteUrl = cleanString(raw.site?.url, MAX.url);
+
+  if (siteUrl && isHttpUrl(siteUrl)) {
+    profile.site = { url: siteUrl };
+  }
+
   return profile;
 };
 
@@ -142,6 +149,7 @@ const updateGuildProfile = (guildId, mutate, updatedBy = null) => {
   const draft = {
     branding: { ...current.branding },
     welcome: { ...current.welcome },
+    ...(current.site ? { site: { ...current.site } } : {}),
   };
 
   try {
@@ -199,7 +207,7 @@ const seedGuildProfileFromTemplate = (guildId, template, updatedBy = null, { ove
       branding.color = seed.branding.color;
     }
 
-    return { branding, welcome: { ...seed.welcome, ...draft.welcome } };
+    return { ...draft, branding, welcome: { ...seed.welcome, ...draft.welcome } };
   }, updatedBy);
 
   return { ...result, seeded: result.ok };
@@ -207,12 +215,26 @@ const seedGuildProfileFromTemplate = (guildId, template, updatedBy = null, { ove
 
 const clearGuildProfileCache = () => cache.clear();
 
+const listGuildProfileIds = () => {
+  const directoryPath = getProfilesDirectoryPath();
+
+  if (!fs.existsSync(directoryPath)) {
+    return [];
+  }
+
+  return fs.readdirSync(directoryPath)
+    .filter((fileName) => fileName.endsWith('.json'))
+    .map((fileName) => fileName.replace(/\.json$/, ''))
+    .filter(isSafeGuildId);
+};
+
 module.exports = {
   DEFAULT_WELCOME,
   clearGuildProfileCache,
   deleteGuildProfile,
   formatColor,
   isHttpUrl,
+  listGuildProfileIds,
   parseColor,
   readGuildProfile,
   sanitizeProfile,

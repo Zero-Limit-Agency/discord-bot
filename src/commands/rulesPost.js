@@ -43,6 +43,8 @@ const canSendRulesToChannel = (channel, botMember) => {
 };
 
 module.exports = {
+  // Zero Limit's own content: only registered and usable on the home server.
+  homeOnly: true,
   data: new SlashCommandBuilder()
     .setName('rules-post')
     .setDescription('Post the full Zero Limit rules in a selected channel.')

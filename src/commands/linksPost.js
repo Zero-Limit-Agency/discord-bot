@@ -39,6 +39,8 @@ const canSendEmbedsToChannel = (channel, botMember) => {
 };
 
 module.exports = {
+  // Zero Limit's own content: only registered and usable on the home server.
+  homeOnly: true,
   data: new SlashCommandBuilder()
     .setName('links-post')
     .setDescription('Post the official Zero Limit links in a selected channel.')

@@ -7,23 +7,22 @@ const formatUptime = (uptimeMs) => {
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
 
-  return `${days}d ${hours}h ${minutes}m ${seconds}s`;
+  return `${days} j ${hours} h ${minutes} min ${seconds} s`;
 };
 
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('status')
-    .setDescription('Show the current bot status.'),
+    .setDescription('Voir si le bot est en ligne et sa latence.'),
   async execute(interaction) {
     const ping = Math.max(0, Math.round(interaction.client.ws.ping));
     const uptime = formatUptime(process.uptime() * 1000);
 
     await interaction.reply({
       content: [
-        '**Zero Limit Bot Status**',
-        'Status: online',
-        `Ping: ${ping}ms`,
-        `Uptime: ${uptime}`,
+        `**${interaction.client.user?.username || 'Bot'} : en ligne**`,
+        `Latence : ${ping} ms`,
+        `En ligne depuis : ${uptime}`,
       ].join('\n'),
     });
   },

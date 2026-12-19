@@ -153,17 +153,14 @@ const saveGuildSetup = ({
 const getGuildBinding = (guildId, key) => readGuildSetup(guildId)?.bindings?.[key] || null;
 
 /**
- * Finds a channel binding for features that are not tied to one guild
- * (site status, socials): prefer GUILD_ID, otherwise the only stored setup
- * that defines the binding.
+ * Finds the home server's channel binding for features driven by the .env
+ * (site status, socials). With GUILD_ID, only that server is used, so a
+ * client server never shows the owner's site or posts. Without GUILD_ID
+ * (single-server install), the only stored setup that defines it.
  */
 const findChannelBinding = (key) => {
   if (config.guildId) {
-    const preferred = getGuildBinding(config.guildId, key);
-
-    if (preferred) {
-      return preferred;
-    }
+    return getGuildBinding(config.guildId, key);
   }
 
   const directoryPath = getSetupsDirectoryPath();

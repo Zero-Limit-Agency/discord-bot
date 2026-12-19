@@ -18,6 +18,7 @@ const { readGuildSetup } = require('../services/guildSetupStore');
 const { refreshFeaturePanels } = require('../services/featurePanels');
 const { recolorBotEmbeds, recolorBuiltRoles, themeColorMapper } = require('../services/roleRecolorService');
 const { createGuildProfileEmbed } = require('../embeds/guildProfileEmbed');
+const { runSiteStatusCheck } = require('../services/siteStatus');
 
 /*
  * /config: what members of THIS server see in the bot's messages.
@@ -157,6 +158,41 @@ const handleWelcome = async (interaction, notes) => {
   return null;
 };
 
+const handleSite = async (interaction, notes) => {
+  const url = interaction.options.getString('lien');
+
+  if (url && !isHttpUrl(url)) {
+    return 'Le lien du site doit commencer par `https://`.';
+  }
+
+  updateGuildProfile(interaction.guild.id, (draft) => {
+    const next = { ...draft };
+
+    if (url) {
+      next.site = { url };
+    } else {
+      delete next.site;
+    }
+
+    return next;
+  }, interaction.user.id);
+
+  if (!url) {
+    notes.push('🌐 Le site n\'est plus surveillé.');
+    return null;
+  }
+
+  const statusChannelId = readGuildSetup(interaction.guild.id)?.bindings?.statusChannelId;
+  notes.push(`🌐 Site surveillé : ${url}`);
+  notes.push(statusChannelId
+    ? `Le salon <#${statusChannelId}> affichera en ligne / maintenance / hors ligne.`
+    : '⚠️ Ce serveur n\'a pas de salon de statut créé par le bot : rien ne sera affiché.');
+
+  // First check right away, without making the user wait.
+  runSiteStatusCheck(interaction.client).catch(() => null);
+  return null;
+};
+
 const handleReset = async (interaction, notes) => {
   const removed = deleteGuildProfile(interaction.guild.id);
   notes.push(removed ? '♻️ Personnalisation supprimée : les valeurs par défaut sont utilisées.' : 'Rien à réinitialiser.');
@@ -234,6 +270,13 @@ module.exports = {
         .setDescription('Activer ou désactiver le message de bienvenue.')
         .setRequired(false)))
     .addSubcommand((subcommand) => subcommand
+      .setName('site')
+      .setDescription('Site web affiché dans le salon de statut (en ligne / maintenance / hors ligne).')
+      .addStringOption((option) => option
+        .setName('lien')
+        .setDescription('Lien https du site. Laisse vide pour arrêter la surveillance.')
+        .setRequired(false)))
+    .addSubcommand((subcommand) => subcommand
       .setName('reinitialiser')
       .setDescription('Revenir aux valeurs par défaut (nom et icône du serveur).')),
   async autocomplete(interaction) {
@@ -274,6 +317,7 @@ module.exports = {
       pied: () => handleText(interaction, notes, 'footer'),
       logo: () => handleLogo(interaction, notes),
       bienvenue: () => handleWelcome(interaction, notes),
+      site: () => handleSite(interaction, notes),
       reinitialiser: () => handleReset(interaction, notes),
     };
 

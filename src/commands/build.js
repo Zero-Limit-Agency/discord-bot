@@ -8,6 +8,7 @@ const {
 } = require('node:crypto');
 const config = require('../config');
 const {
+  canUseServerBuilder,
   isStaffMember,
 } = require('../utils/permissions');
 const logger = require('../utils/logger');
@@ -90,9 +91,9 @@ module.exports = {
       .setDescription('Optional file used as source material.')
       .setRequired(false)),
   async execute(interaction) {
-    if (!isStaffMember(interaction.member)) {
+    if (!isStaffMember(interaction.member) || !canUseServerBuilder(interaction.user.id)) {
       await interaction.reply({
-        content: 'You do not have permission to use this command.',
+        content: 'Tu n\'as pas la permission d\'utiliser cette commande.',
         flags: MessageFlags.Ephemeral,
       });
       return;
