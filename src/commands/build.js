@@ -19,8 +19,9 @@ const {
   readAttachmentText,
 } = require('../services/attachmentTextReader');
 const {
-  callLmStudio,
-} = require('../services/lmStudioClient');
+  generateText: callLmStudio,
+  isAiConfigured,
+} = require('../services/ai/aiClient');
 const {
   runBuildAgentPipeline,
   logBuildRuntimeDiagnosticsOnce,
@@ -80,15 +81,15 @@ const createBuildRunId = () => `${new Date().toISOString().replace(/[:.]/g, '-')
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('build')
-    .setDescription('Prepare a local LM Studio build request from a prompt and optional file.')
+    .setDescription('Décrire un serveur (« fais un Discord pour… ») : l\'IA prépare un modèle à vérifier.')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addStringOption((option) => option
       .setName('prompt')
-      .setDescription('Build prompt for the future LM Studio generation.')
+      .setDescription('Ce que doit être le serveur : activité, public, ambiance, fonctions voulues.')
       .setRequired(false))
     .addAttachmentOption((option) => option
       .setName('file')
-      .setDescription('Optional file used as source material.')
+      .setDescription('Fichier texte facultatif avec le cahier des charges.')
       .setRequired(false)),
   async execute(interaction) {
     if (!isStaffMember(interaction.member) || !canUseServerBuilder(interaction.user.id)) {
@@ -117,7 +118,8 @@ module.exports = {
           lmStudioTimeoutMs: config.lmStudioTimeoutMs,
           buildAgentMaxRetries: config.buildAgentMaxRetries,
         };
-      const lmStudioEnabled = config.lmStudioEnabled;
+      // LM Studio needs LMSTUDIO_ENABLED=true; Claude only needs AI_PROVIDER=claude.
+      const lmStudioEnabled = isAiConfigured();
       const buildPipelineMode = runtimeTimeouts.buildPipelineMode || config.buildPipelineMode;
       const prompt = interaction.options.getString('prompt');
       const file = interaction.options.getAttachment('file');

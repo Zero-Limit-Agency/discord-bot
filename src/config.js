@@ -104,6 +104,16 @@ const config = {
   lmStudioModel: process.env.LMSTUDIO_MODEL || '',
   lmStudioEnabled: String(process.env.LMSTUDIO_ENABLED || 'false').toLowerCase() === 'true',
   lmStudioTimeoutMs: getRuntimeTimeoutConfig().lmStudioTimeoutMs,
+  // AI provider for /build: "lmstudio" (local) or "claude" (Anthropic API).
+  aiProvider: String(process.env.AI_PROVIDER || 'lmstudio').trim().toLowerCase(),
+  aiFallbackProvider: String(process.env.AI_FALLBACK_PROVIDER || '').trim().toLowerCase(),
+  anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
+  claudeModel: String(process.env.CLAUDE_MODEL || '').trim() || 'claude-opus-5-5',
+  claudeEffort: ['low', 'medium', 'high', 'xhigh', 'max'].includes(String(process.env.CLAUDE_EFFORT || '').trim().toLowerCase())
+    ? String(process.env.CLAUDE_EFFORT).trim().toLowerCase()
+    : 'high',
+  claudeMaxTokens: parsePositiveInt(process.env.CLAUDE_MAX_TOKENS, 64000),
+  claudeTimeoutMs: parsePositiveInt(process.env.CLAUDE_TIMEOUT_MS, 600000),
   buildPipelineMode: getRuntimeTimeoutConfig().buildPipelineMode,
   buildAgentTimeoutMs: getRuntimeTimeoutConfig().buildAgentTimeoutMs,
   buildArchitectTimeoutMs: getRuntimeTimeoutConfig().buildArchitectTimeoutMs,

@@ -2,7 +2,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const config = require('../../config');
 const logger = require('../../utils/logger');
-const { callLmStudio } = require('../lmStudioClient');
+// Every agent goes through the configured AI provider (LM Studio or Claude).
+const { generateText: callLmStudio } = require('../ai/aiClient');
 const { loadAiSkillsBlock } = require('../aiSkillLoader');
 const { buildArchitectAgentRequest } = require('./architectAgent');
 const { buildPermissionsAgentRequest } = require('./permissionsAgent');
