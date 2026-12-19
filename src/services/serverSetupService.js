@@ -7,6 +7,7 @@ const {
 } = require('./executionAdapters/discordLiveExecutionAdapter');
 const { executeGuildReset, planGuildReset } = require('./guildResetService');
 const { saveGuildSetup } = require('./guildSetupStore');
+const { seedGuildProfileFromTemplate } = require('./guildProfileStore');
 const { listTemplateFeatures } = require('./serverFeatures');
 const { publishFeaturePanels } = require('./featurePanels');
 const { refreshGuildCounters } = require('./counterService');
@@ -85,8 +86,9 @@ const prepareServerSetup = async ({
   reset = false,
   keepChannelIds = [],
   style = null,
+  theme = null,
 }) => {
-  const dryRunResult = await executeDryRun(templateSlug, undefined, { style });
+  const dryRunResult = await executeDryRun(templateSlug, undefined, { style, theme });
 
   if (!dryRunResult.ok) {
     return {
@@ -153,6 +155,7 @@ const prepareServerSetup = async ({
   return {
     ok: true,
     planResult: dryRunResult,
+    theme: theme || null,
     resetPlan,
     summary: summarizePlan(dryRunResult),
     warnings: [
@@ -220,6 +223,14 @@ const runServerSetup = async ({
       bindings: prepared.planResult.template.bindings,
       createdBy: userId,
       template: prepared.planResult.template,
+    });
+  }
+
+  if (setupSave?.ok) {
+    // The server's own look (color, footer, welcome) comes from the template
+    // and its theme; a theme chosen now replaces the previous color.
+    seedGuildProfileFromTemplate(guild.id, prepared.planResult.template, userId, {
+      overwriteColor: Boolean(prepared.theme),
     });
   }
 

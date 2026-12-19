@@ -15,6 +15,8 @@
  *    voice channel whose name the bot keeps up to date ("👥 Membres : 571").
  */
 
+const { applyColorTheme } = require('./colorThemes');
+
 const DEFAULT_STYLE = 'zla';
 const DEFAULT_SEPARATOR_NAME = '━━━━━━━━━━━━━━';
 const COUNTER_KINDS = ['members', 'boosts', 'voice', 'online'];
@@ -445,7 +447,10 @@ const applyTemplateLayout = (template, options = {}) => {
     }
   }
 
-  return { template: result, warnings };
+  const themed = applyColorTheme(result, options.theme);
+  warnings.push(...themed.warnings);
+
+  return { template: themed.template, warnings };
 };
 
 module.exports = {

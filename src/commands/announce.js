@@ -4,17 +4,16 @@ const {
   PermissionFlagsBits,
   SlashCommandBuilder,
 } = require('discord.js');
-const config = require('../config');
 const logger = require('../utils/logger');
 const { isStaffMember } = require('../utils/permissions');
+const { resolveGuildBranding } = require('../services/guildBranding');
 
-const DEFAULT_ANNOUNCE_COLOR = config.branding.color || 0x0461ea;
-const ANNOUNCE_PERMISSION_ERROR = 'You do not have permission to use this command.';
-const ANNOUNCE_CHANNEL_ERROR = 'I cannot send embeds in that channel.';
+const ANNOUNCE_PERMISSION_ERROR = 'Tu n\'as pas la permission d\'utiliser cette commande.';
+const ANNOUNCE_CHANNEL_ERROR = 'Je ne peux pas envoyer d\'embed dans ce salon (ou mentionner tout le monde).';
 
-const parseEmbedColor = (value) => {
+const parseEmbedColor = (value, defaultColor) => {
   if (!value) {
-    return DEFAULT_ANNOUNCE_COLOR;
+    return defaultColor;
   }
 
   const normalized = value.trim().replace(/^#/, '').replace(/^0x/i, '');
@@ -59,34 +58,34 @@ const canSendEmbedToChannel = (channel, botMember, mention) => {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('announce')
-    .setDescription('Send a staff announcement embed to a selected channel.')
+    .setDescription('Publier une annonce dans un salon.')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addChannelOption((option) => option
       .setName('channel')
-      .setDescription('The channel where the announcement will be posted.')
+      .setDescription('Salon où publier l\'annonce.')
       .setRequired(true))
     .addStringOption((option) => option
       .setName('title')
-      .setDescription('The announcement title.')
+      .setDescription('Titre de l\'annonce.')
       .setRequired(true))
     .addStringOption((option) => option
       .setName('message')
-      .setDescription('The announcement content.')
+      .setDescription('Texte de l\'annonce.')
       .setRequired(true))
     .addStringOption((option) => option
       .setName('image')
-      .setDescription('Optional image URL shown at the bottom of the embed.')
+      .setDescription('Lien d\'une image affichée en bas (facultatif).')
       .setRequired(false))
     .addStringOption((option) => option
       .setName('color')
-      .setDescription('Optional hex color such as #0461EA.')
+      .setDescription('Couleur hexadécimale, ex : #0461EA (sinon celle du serveur).')
       .setRequired(false))
     .addStringOption((option) => option
       .setName('mention')
-      .setDescription('Optional mention sent with the announcement.')
+      .setDescription('Mention envoyée avec l\'annonce (facultatif).')
       .setRequired(false)
       .addChoices(
-        { name: 'No mention', value: 'none' },
+        { name: 'Aucune mention', value: 'none' },
         { name: '@everyone', value: 'everyone' },
         { name: '@here', value: 'here' },
       )),
@@ -105,12 +104,13 @@ module.exports = {
     const image = interaction.options.getString('image');
     const mention = interaction.options.getString('mention') || 'none';
     const colorInput = interaction.options.getString('color');
-    const color = parseEmbedColor(colorInput);
+    const branding = resolveGuildBranding(interaction.guild);
+    const color = parseEmbedColor(colorInput, branding.color);
     const botMember = interaction.guild.members.me;
 
     if (color === null) {
       await interaction.reply({
-        content: 'Invalid color. Use a 6-digit hex value such as `#0461EA`.',
+        content: 'Couleur invalide. Utilise 6 caractères hexadécimaux, par exemple `#0461EA`.',
         flags: MessageFlags.Ephemeral,
       });
       return;
@@ -128,7 +128,7 @@ module.exports = {
       .setColor(color)
       .setTitle(title)
       .setDescription(message)
-      .setAuthor({ name: config.branding.name })
+      .setAuthor({ name: branding.name, iconURL: branding.logoUrl || undefined })
       .setTimestamp();
 
     if (image) {
@@ -145,7 +145,7 @@ module.exports = {
       });
 
       await interaction.reply({
-        content: 'Announcement sent.',
+        content: 'Annonce publiée.',
         flags: MessageFlags.Ephemeral,
       });
 
@@ -162,7 +162,7 @@ module.exports = {
       });
 
       await interaction.reply({
-        content: 'I could not send the announcement in that channel.',
+        content: 'Je n\'ai pas pu publier l\'annonce dans ce salon.',
         flags: MessageFlags.Ephemeral,
       });
     }

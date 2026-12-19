@@ -4,12 +4,11 @@ const {
   ButtonBuilder,
   ButtonStyle,
   ChannelType,
-  EmbedBuilder,
   MessageFlags,
   PermissionFlagsBits,
 } = require('discord.js');
-const config = require('../config');
 const logger = require('../utils/logger');
+const { createGuildEmbed, resolveGuildBranding } = require('./guildBranding');
 const { getGuildBinding, getGuildFeatures, updateGuildSetup } = require('./guildSetupStore');
 const { getStaffRoleIds, isStaffMember } = require('../utils/permissions');
 
@@ -62,7 +61,7 @@ const nextTicketNumber = (guildId) => {
   return record ? record.ticketCounter : Date.now() % 10000;
 };
 
-const ticketEmbed = () => new EmbedBuilder().setColor(config.branding.color).setTimestamp();
+const ticketEmbed = (guild) => createGuildEmbed(guild).setTimestamp();
 
 const logToStaff = async (guild, payload) => {
   const logsChannelId = getGuildBinding(guild.id, 'logsChannelId');
@@ -167,7 +166,7 @@ const openTicket = async (interaction) => {
     await channel.send({
       content: `${interaction.user}${staffRoleIds.length ? ` · ${staffRoleIds.map((roleId) => `<@&${roleId}>`).join(' ')}` : ''}`,
       embeds: [
-        ticketEmbed()
+        ticketEmbed(guild)
           .setTitle(`🎫 Ticket #${number}`)
           .setDescription([
             `Bienvenue ${interaction.user} !`,
@@ -175,7 +174,7 @@ const openTicket = async (interaction) => {
             '',
             'Quand c\'est réglé, ferme le ticket avec le bouton ci-dessous.',
           ].join('\n'))
-          .setFooter(guild.name ? { text: guild.name } : null),
+          .setFooter({ text: resolveGuildBranding(guild).footer }),
       ],
       components: [
         new ActionRowBuilder().addComponents(
@@ -192,7 +191,7 @@ const openTicket = async (interaction) => {
     await interaction.editReply({ content: `Ton ticket est ouvert : ${channel}` });
     await logToStaff(guild, {
       embeds: [
-        ticketEmbed()
+        ticketEmbed(guild)
           .setTitle(`🎫 Ticket #${number} ouvert`)
           .addFields(
             { name: 'Membre', value: `${interaction.user} (${interaction.user.tag})`, inline: true },
@@ -280,7 +279,7 @@ const confirmCloseTicket = async (interaction) => {
     ];
     await logToStaff(guild, {
       embeds: [
-        ticketEmbed()
+        ticketEmbed(guild)
           .setTitle(`🔒 Ticket #${number} fermé`)
           .addFields(
             { name: 'Ouvert par', value: `<@${ownerId}>`, inline: true },

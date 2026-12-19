@@ -126,6 +126,8 @@ const saveGuildSetup = ({
     guildId,
     templateSlug: templateSlug || null,
     templateName: templateName || null,
+    style: template?.style || null,
+    theme: template?.theme || null,
     createdBy: createdBy || null,
     createdAt: new Date().toISOString(),
     created,

@@ -1,6 +1,8 @@
 const { ChannelType, EmbedBuilder } = require('discord.js');
 const config = require('../config');
 const { summarizeDiagnostics } = require('../utils/templateDiagnostics');
+const { THEMES } = require('../services/colorThemes');
+const { parseColor } = require('../services/guildProfileStore');
 
 const FIELD_LIMIT = 1024;
 const DESCRIPTION_LIMIT = 4096;
@@ -162,9 +164,18 @@ const describeFeatures = (summary) => {
   return parts.length ? `Fonctions : ${parts.join(' · ')}` : null;
 };
 
+const describeLook = (template) => {
+  const theme = THEMES[template?.theme];
+  const parts = [
+    template?.style ? `Style : ${template.style}` : null,
+    theme ? `Couleur : ${theme.label}` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
+};
+
 const createServerPreviewEmbed = ({ planResult, summary, warnings = [], resetPlan = null, title = 'APERÇU DU SERVEUR' }) => {
   const embed = new EmbedBuilder()
-    .setColor(config.branding.color)
+    .setColor(parseColor(planResult.template?.branding?.color) ?? config.branding.color)
     .setTitle(title)
     .setDescription(clip([
       `**${planResult.template.name}**`,
@@ -172,6 +183,7 @@ const createServerPreviewEmbed = ({ planResult, summary, warnings = [], resetPla
       '',
       [plural(summary.roles, 'rôle'), plural(summary.categories, 'catégorie'), plural(summary.channels, 'salon'), plural(summary.embeds, 'message')].join(' · '),
       describeFeatures(summary),
+      describeLook(planResult.template),
     ].filter((line) => line !== null).join('\n'), DESCRIPTION_LIMIT));
 
   const structureChunks = splitStructure(renderStructure(planResult));

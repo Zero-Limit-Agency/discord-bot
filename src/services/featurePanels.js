@@ -2,12 +2,11 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  EmbedBuilder,
   PermissionFlagsBits,
   StringSelectMenuBuilder,
 } = require('discord.js');
-const config = require('../config');
 const logger = require('../utils/logger');
+const { createGuildEmbed, resolveGuildBranding } = require('./guildBranding');
 
 /*
  * Posts the interactive panels declared by a template (ticket button, role
@@ -25,12 +24,12 @@ const canPostIn = (channel, botMember) => {
     && permissions.has(PermissionFlagsBits.EmbedLinks));
 };
 
-const buildTicketPanel = (panel) => ({
+const buildTicketPanel = (panel, guild = null) => ({
   embeds: [
-    new EmbedBuilder()
-      .setColor(config.branding.color)
+    createGuildEmbed(guild)
       .setTitle(panel.title)
-      .setDescription(panel.description),
+      .setDescription(panel.description)
+      .setFooter({ text: resolveGuildBranding(guild).footer }),
   ],
   components: [
     new ActionRowBuilder().addComponents(
@@ -54,8 +53,7 @@ const buildRolePanel = (panel, panelIndex, guild) => {
 
   return {
     embeds: [
-      new EmbedBuilder()
-        .setColor(config.branding.color)
+      createGuildEmbed(guild)
         .setTitle(panel.title)
         .setDescription(panel.description)
         .setFooter({ text: 'Choisis un rôle pour l\'ajouter, choisis-le à nouveau pour le retirer.' }),
@@ -77,6 +75,71 @@ const buildRolePanel = (panel, panelIndex, guild) => {
  * Posts every panel of a guild's features. Failures are logged and reported
  * as warnings; they never break the setup.
  */
+const listPanelJobs = (guild, features) => [
+  ...(features.ticketPanels || []).map((panel) => ({
+    panel,
+    kind: 'ticket',
+    customId: TICKET_OPEN_ID,
+    build: () => buildTicketPanel(panel, guild),
+  })),
+  ...(features.rolePanels || []).map((panel, index) => ({
+    panel,
+    kind: 'roles',
+    customId: `${ROLE_SELECT_PREFIX}${index}`,
+    build: () => buildRolePanel(panel, index, guild),
+  })),
+];
+
+const messageHasComponent = (message, customId) => (message.components || [])
+  .some((row) => (row.components || []).some((component) => component.customId === customId));
+
+/**
+ * Re-renders the panels already posted by the bot (after a color, name or
+ * text change) by editing them in place. Panels that cannot be found are
+ * reported; nothing is reposted or deleted.
+ */
+const refreshFeaturePanels = async (guild, features) => {
+  const warnings = [];
+  let updated = 0;
+
+  if (!guild || !features) {
+    return { updated, warnings };
+  }
+
+  const botUserId = guild.members?.me?.id || guild.client?.user?.id;
+
+  for (const job of listPanelJobs(guild, features)) {
+    const channel = guild.channels.cache.get(job.panel.channelId)
+      || await guild.channels.fetch(job.panel.channelId).catch(() => null);
+
+    if (!channel?.messages?.fetch) {
+      warnings.push(`Le salon du panneau ${job.kind} est introuvable.`);
+      continue;
+    }
+
+    const recent = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+    const message = recent
+      ? [...recent.values()].find((entry) => entry.author?.id === botUserId && messageHasComponent(entry, job.customId))
+      : null;
+    const payload = job.build();
+
+    if (!message || !payload) {
+      warnings.push(`Le panneau ${job.kind} de <#${channel.id}> est introuvable (supprimé ou trop ancien).`);
+      continue;
+    }
+
+    try {
+      await message.edit(payload);
+      updated += 1;
+    } catch (error) {
+      warnings.push(`Le panneau ${job.kind} de <#${channel.id}> n'a pas pu être modifié : ${error.message}`);
+    }
+  }
+
+  logger.info('Feature panels refreshed', { guildId: guild.id, updated, warnings: warnings.length });
+  return { updated, warnings };
+};
+
 const publishFeaturePanels = async (guild, features) => {
   const warnings = [];
   let posted = 0;
@@ -86,10 +149,7 @@ const publishFeaturePanels = async (guild, features) => {
   }
 
   const botMember = guild.members?.me;
-  const jobs = [
-    ...(features.ticketPanels || []).map((panel) => ({ panel, build: () => buildTicketPanel(panel), kind: 'ticket' })),
-    ...(features.rolePanels || []).map((panel, index) => ({ panel, build: () => buildRolePanel(panel, index, guild), kind: 'roles' })),
-  ];
+  const jobs = listPanelJobs(guild, features);
 
   for (const job of jobs) {
     const channel = guild.channels.cache.get(job.panel.channelId)
@@ -125,4 +185,5 @@ module.exports = {
   buildRolePanel,
   buildTicketPanel,
   publishFeaturePanels,
+  refreshFeaturePanels,
 };

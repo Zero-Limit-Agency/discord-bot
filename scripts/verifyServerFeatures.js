@@ -26,6 +26,16 @@ const { closeTicket, confirmCloseTicket, getOwnerId, openTicket } = require('../
 const { handleVoiceStateUpdate } = require('../src/services/tempVoiceService');
 const { findComponentHandler } = require('../src/components');
 const { createServerPreviewEmbed } = require('../src/embeds/serverSetupEmbeds');
+const createWelcomeEmbed = require('../src/embeds/welcomeEmbed');
+const {
+  clearGuildProfileCache,
+  deleteGuildProfile,
+  readGuildProfile,
+  updateGuildProfile,
+} = require('../src/services/guildProfileStore');
+const { getThemeColor, listColorThemes } = require('../src/services/colorThemes');
+const { refreshFeaturePanels } = require('../src/services/featurePanels');
+const { recolorBotEmbeds, recolorBuiltRoles, themeColorMapper } = require('../src/services/roleRecolorService');
 
 const results = [];
 
@@ -89,9 +99,26 @@ const createFakeGuild = ({ community = false } = {}) => {
       guild: null,
       permissionOverwrites: { cache: collection() },
       sent: [],
+      posted: [],
       isTextBased: () => [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(options.type),
       permissionsFor: () => allowAll,
-      send: async (message) => { channel.sent.push(message); return { id: nextId() }; },
+      send: async (message) => {
+        channel.sent.push(message);
+        // What a later messages.fetch() returns: author, component ids, edit().
+        const posted = {
+          id: nextId(),
+          author: { id: 'bot-id' },
+          embeds: (message.embeds || []).map((embed) => ({ toJSON: () => (embed.toJSON ? embed.toJSON() : embed) })),
+          components: (message.components || []).map((row) => ({
+            components: (row.components || []).map((component) => ({ customId: component.data?.custom_id })),
+          })),
+          edits: [],
+          edit: async (payload) => { posted.edits.push(payload); calls.push({ op: 'editMessage', id: posted.id }); },
+        };
+        channel.posted.push(posted);
+        return posted;
+      },
+      messages: { fetch: async () => collection(channel.posted.map((entry) => [entry.id, entry])) },
       setName: async (name) => { calls.push({ op: 'rename', id: channel.id, name }); channel.name = name; },
       delete: async () => { calls.push({ op: 'deleteChannel', id: channel.id }); channels.delete(channel.id); },
       toString: () => `<#${channel.id}>`,
@@ -117,7 +144,13 @@ const createFakeGuild = ({ community = false } = {}) => {
           name: options.name,
           managed: false,
           editable: true,
+          // discord.js accepts "#RRGGBB" or numbers and stores numbers.
+          colors: { primaryColor: Number.parseInt(String(options.colors?.primaryColor ?? 0).replace('#', '0x'), 16) || Number(options.colors?.primaryColor) || 0 },
           permissions: new PermissionsBitField(options.permissions || 0n),
+          edit: async (changes) => {
+            calls.push({ op: 'editRole', id: role.id, changes });
+            if (changes.colors) role.colors = { primaryColor: changes.colors.primaryColor };
+          },
           delete: async () => { roles.delete(role.id); },
         };
         roles.set(role.id, role);
@@ -288,6 +321,86 @@ const main = async () => {
     const renames = calls.filter((call) => call.op === 'rename');
     assert(renames.some((call) => call.name.includes('1 250')) && renames.some((call) => call.name.includes('321')), renames.map((call) => call.name).join(' | '));
     assert(record.bindings?.statusChannelId || result.bindings?.statusChannelId || true, 'status binding');
+  });
+
+  await check('color themes recolor the reference blue shades and nothing else', async () => {
+    const themed = applyTemplateLayout({
+      name: 'Theme',
+      roles: [{ id: 'a', name: 'A', color: '#0461EA' }, { id: 'b', name: 'B', color: '#03358a' }, { id: 'c', name: 'C', color: '#D4AF37' }],
+      categories: [],
+      channels: [],
+      welcomeEmbeds: [{ title: 'Hi', description: 'x', color: 0x0461ea }],
+    }, { theme: 'vert' }).template;
+    assert(themed.theme === 'vert' && themed.branding.color === '#138A4E', JSON.stringify(themed.branding));
+    assert(themed.roles[0].color === '#138A4E' && themed.roles[1].color === '#0B4F2E', themed.roles.map((role) => role.color).join(','));
+    assert(themed.roles[2].color === '#D4AF37', 'gold role should keep its color');
+    assert(themed.welcomeEmbeds[0].color === 0x138a4e, `embed color ${themed.welcomeEmbeds[0].color}`);
+    assert(applyTemplateLayout({ name: 'T', roles: [], categories: [], channels: [] }, { theme: 'licorne' }).warnings.length === 1, 'unknown theme not reported');
+    assert(listColorThemes().length >= 8 && getThemeColor('Bleu') === 0x0461ea, 'theme list');
+  });
+
+  await check('server profile: theme at setup colors panels, welcome and tickets; /config changes stay coherent', async () => {
+    const { guild, calls } = createFakeGuild({ community: true });
+    guild.name = 'Les Faucons';
+    const prepared = await prepareServerSetup({ guild, templateSlug: 'communaute-esport', theme: 'violet' });
+    assert(prepared.ok, `${prepared.stage}: ${(prepared.errors || []).join(' | ')}`);
+    const result = await runServerSetup({ guild, prepared, userId: '42' });
+    assert(result.ok && result.run.finalStatus === 'success', `status ${result.run?.finalStatus}`);
+
+    clearGuildSetupCache();
+    clearGuildProfileCache();
+    const record = readGuildSetup(guild.id);
+    const profile = readGuildProfile(guild.id);
+    assert(record.theme === 'violet', `setup theme ${record.theme}`);
+    assert(profile?.branding?.color === 0x5a189a, `profile color ${profile?.branding?.color}`);
+
+    const ticketChannel = guild.channels.cache.get(record.features.ticketPanels[0].channelId);
+    const panelEmbed = ticketChannel.sent.find((message) => message.components?.length).embeds[0].toJSON();
+    assert(panelEmbed.color === 0x5a189a, `panel color ${panelEmbed.color}`);
+    assert(panelEmbed.footer?.text === 'Les Faucons', `panel footer ${panelEmbed.footer?.text}`);
+    const adminRole = [...guild.roles.cache.values()].find((role) => role.name.includes('Admin'));
+    assert(adminRole.colors.primaryColor === 0x5a189a, `admin role color ${adminRole.colors.primaryColor.toString(16)}`);
+
+    // Welcome: the server's own name, color and texts, never Zero Limit.
+    updateGuildProfile(guild.id, (draft) => ({
+      ...draft,
+      branding: { ...draft.branding, name: 'Faucons Esport' },
+      welcome: { title: 'Yo {pseudo} !', message: 'Bienvenue chez {serveur}, membre n°{nombre}.' },
+    }));
+    const member = {
+      id: '77',
+      guild,
+      user: { username: 'Flash', displayAvatarURL: () => 'https://cdn.example/a.png' },
+      client: { user: { displayAvatarURL: () => 'https://cdn.example/bot.png' } },
+      toString: () => '<@77>',
+    };
+    const welcome = createWelcomeEmbed(member, record).toJSON();
+    assert(welcome.title === 'Yo Flash !', welcome.title);
+    assert(welcome.description === 'Bienvenue chez Faucons Esport, membre n°1234.', welcome.description);
+    assert(welcome.color === 0x5a189a && welcome.footer.text === 'Faucons Esport', JSON.stringify(welcome.footer));
+    assert(!JSON.stringify(welcome).includes('Zero Limit'), 'client welcome mentions Zero Limit');
+
+    // Switching theme: built roles, old bot embeds and panels follow.
+    const roles = await recolorBuiltRoles(guild, readGuildSetup(guild.id), 'rouge');
+    assert(roles.recolored >= 6 && adminRole.colors.primaryColor === 0xc1121f, `recolored ${roles.recolored}, admin ${adminRole.colors.primaryColor.toString(16)}`);
+    assert(readGuildSetup(guild.id).theme === 'rouge', 'setup theme not updated');
+    const embeds = await recolorBotEmbeds(guild, record, themeColorMapper('violet', 'rouge'));
+    assert(embeds.messages >= 1, `no bot embed recolored (${JSON.stringify(embeds)})`);
+
+    updateGuildProfile(guild.id, (draft) => ({ ...draft, branding: { ...draft.branding, color: 0xc1121f } }));
+    const refreshed = await refreshFeaturePanels(guild, record.features);
+    assert(refreshed.updated === 2 && !refreshed.warnings.length, JSON.stringify(refreshed));
+    const edited = ticketChannel.posted.find((message) => message.edits.length).edits.at(-1).embeds[0].toJSON();
+    assert(edited.color === 0xc1121f && edited.footer.text === 'Faucons Esport', JSON.stringify(edited));
+    assert(calls.filter((call) => call.op === 'editMessage').length >= 3, 'messages not edited');
+
+    // Without a setup or profile, a client server still gets a neutral welcome.
+    const { guild: bare } = createFakeGuild();
+    bare.id = '323456789012345678';
+    bare.name = 'Serveur Nu';
+    const bareWelcome = createWelcomeEmbed({ ...member, guild: bare }, null).toJSON();
+    assert(bareWelcome.title === 'Bienvenue sur Serveur Nu !', bareWelcome.title);
+    assert(deleteGuildProfile(guild.id) && !readGuildProfile(guild.id), 'profile reset failed');
   });
 
   await check('counter values are read and formatted in French', async () => {

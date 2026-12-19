@@ -1,4 +1,5 @@
 const { listNamingStyles } = require('../services/templateLayout');
+const { listColorThemes } = require('../services/colorThemes');
 const {
   ActionRowBuilder,
   ButtonBuilder,
@@ -10,7 +11,7 @@ const {
 } = require('discord.js');
 const config = require('../config');
 const logger = require('../utils/logger');
-const { isStaffMember } = require('../utils/permissions');
+const { canUseServerBuilder, isStaffMember } = require('../utils/permissions');
 const { formatFailureMessage } = require('../utils/templateDiagnostics');
 const { listTemplates, loadTemplate } = require('../services/discordTemplateService');
 const { readGuildSetup } = require('../services/guildSetupStore');
@@ -82,7 +83,8 @@ const handlePreview = async (interaction) => {
   await interaction.deferReply(ephemeral);
   const templateSlug = interaction.options.getString('template', true);
   const style = interaction.options.getString('style');
-  const prepared = await prepareServerSetup({ guild: interaction.guild, templateSlug, style });
+  const theme = interaction.options.getString('couleur');
+  const prepared = await prepareServerSetup({ guild: interaction.guild, templateSlug, style, theme });
 
   if (!prepared.ok && !prepared.planResult) {
     await replyPreparationFailure(interaction, prepared);
@@ -140,16 +142,26 @@ const handleSetup = async (interaction) => {
     return;
   }
 
+  if (!canUseServerBuilder(interaction.user.id)) {
+    await interaction.reply({
+      content: 'La construction de serveur est réservée aux propriétaires du bot.',
+      ...ephemeral,
+    });
+    return;
+  }
+
   await interaction.deferReply(ephemeral);
 
   const templateSlug = interaction.options.getString('template', true);
   const reset = interaction.options.getBoolean('reset') === true;
   const rollbackOnFailure = interaction.options.getBoolean('rollback') !== false;
   const style = interaction.options.getString('style');
+  const theme = interaction.options.getString('couleur');
   const prepared = await prepareServerSetup({
     guild: interaction.guild,
     templateSlug,
     style,
+    theme,
     reset,
     keepChannelIds: [interaction.channelId],
   });
@@ -249,6 +261,12 @@ const styleOption = (option) => option
   .setRequired(false)
   .addChoices(...listNamingStyles().map((style) => ({ name: style.label.slice(0, 100), value: style.value })));
 
+const themeOption = (option) => option
+  .setName('couleur')
+  .setDescription('Couleur du serveur : rôles et messages du bot (sinon celle du modèle).')
+  .setRequired(false)
+  .addChoices(...listColorThemes().map((theme) => ({ name: theme.label, value: theme.value })));
+
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('server')
@@ -261,12 +279,14 @@ module.exports = {
       .setName('preview')
       .setDescription('Prévisualiser un modèle et vérifier qu\'il peut être appliqué ici.')
       .addStringOption(templateOption)
-      .addStringOption(styleOption))
+      .addStringOption(styleOption)
+      .addStringOption(themeOption))
     .addSubcommand((subcommand) => subcommand
       .setName('setup')
       .setDescription('Créer rôles, catégories, salons, messages et réglages à partir d\'un modèle.')
       .addStringOption(templateOption)
       .addStringOption(styleOption)
+      .addStringOption(themeOption)
       .addBooleanOption((option) => option
         .setName('reset')
         .setDescription('Supprimer d\'abord les salons par défaut (serveur neuf uniquement).')

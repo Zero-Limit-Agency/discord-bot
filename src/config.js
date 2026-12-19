@@ -122,6 +122,10 @@ const config = {
     .split(',')
     .map((roleId) => roleId.trim())
     .filter(Boolean),
+  botOwnerIds: (process.env.BOT_OWNER_IDS || '')
+    .split(',')
+    .map((userId) => userId.trim())
+    .filter((userId) => /^[0-9]{5,25}$/.test(userId)),
   statusCheckIntervalMs: Number.parseInt(process.env.STATUS_CHECK_INTERVAL_MS || '60000', 10),
   socialCheckIntervalMs: Number.parseInt(process.env.SOCIAL_CHECK_INTERVAL_MS || '300000', 10),
   socialFeeds: parseSocialFeeds(),

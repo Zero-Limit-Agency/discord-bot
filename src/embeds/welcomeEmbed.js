@@ -1,11 +1,15 @@
 const { EmbedBuilder } = require('discord.js');
 const config = require('../config');
+const { DEFAULT_WELCOME, readGuildProfile } = require('../services/guildProfileStore');
+const { fillTemplateText, resolveGuildBranding } = require('../services/guildBranding');
 
 /*
- * Welcome embed sent when a member joins.
- * - Guilds built by the server builder get a French embed about that server,
- *   pointing to its rules, role menu and ticket channels.
- * - Other guilds keep the Zero Limit welcome.
+ * Welcome embed sent when a member joins. Its content belongs to the server:
+ * - every server gets a French welcome in its own name, color and logo,
+ *   with the texts set by /config bienvenue (or the defaults), pointing to
+ *   its rules, role menu and ticket channels when the bot built them;
+ * - only the home server (GUILD_ID), if it was neither built nor customized,
+ *   keeps the historical Zero Limit welcome.
  */
 
 const createZeroLimitWelcomeEmbed = (member) => {
@@ -41,41 +45,59 @@ const createZeroLimitWelcomeEmbed = (member) => {
 
 const existingChannelId = (guild, channelId) => (channelId && guild.channels.cache.has(channelId) ? channelId : null);
 
-const createBuiltServerWelcomeEmbed = (member, setup) => {
+const createServerWelcomeEmbed = (member, setup, profile) => {
   const guild = member.guild;
-  const features = setup.features || {};
-  const rulesChannelId = existingChannelId(guild, guild.rulesChannelId || setup.bindings?.rulesChannelId);
+  const branding = resolveGuildBranding(guild);
+  const welcome = profile?.welcome || {};
+  const features = setup?.features || {};
+  const rulesChannelId = existingChannelId(guild, guild.rulesChannelId || setup?.bindings?.rulesChannelId);
   const rolesChannelId = existingChannelId(guild, features.rolePanels?.[0]?.channelId);
   const ticketsChannelId = existingChannelId(guild, features.ticketPanels?.[0]?.channelId);
   const fields = [
     rulesChannelId ? { name: '📜 Les règles', value: `Commence par lire <#${rulesChannelId}>.`, inline: true } : null,
-    rolesChannelId ? { name: '🎭 Tes rôles', value: `Choisis tes jeux et tes notifications dans <#${rolesChannelId}>.`, inline: true } : null,
+    rolesChannelId ? { name: '🎭 Tes rôles', value: `Choisis tes rôles dans <#${rolesChannelId}>.`, inline: true } : null,
     ticketsChannelId ? { name: '🎫 Besoin d\'aide ?', value: `Ouvre un ticket dans <#${ticketsChannelId}>.`, inline: true } : null,
   ].filter(Boolean);
-  const count = guild.memberCount ? `Tu es notre **${guild.memberCount}ᵉ** membre.` : '';
+  const values = {
+    member: `${member}`,
+    username: member.user.username,
+    server: branding.name,
+    count: guild.memberCount || '?',
+  };
+  const message = welcome.message || (guild.memberCount
+    ? DEFAULT_WELCOME.message
+    : 'Salut {membre}, ravi de te voir ici !');
 
   const embed = new EmbedBuilder()
-    .setColor(config.branding.color)
+    .setColor(branding.color)
     .setAuthor({ name: member.user.username, iconURL: member.user.displayAvatarURL({ extension: 'png', size: 128 }) })
-    .setTitle(`Bienvenue sur ${guild.name} !`)
-    .setDescription([`Salut ${member}, ravi de te voir ici !`, count].filter(Boolean).join(' '))
-    .setFooter({ text: guild.name })
+    .setTitle(fillTemplateText(welcome.title || DEFAULT_WELCOME.title, values).slice(0, 256))
+    .setDescription(fillTemplateText(message, values).slice(0, 4000))
+    .setFooter({ text: branding.footer })
     .setTimestamp();
 
   if (fields.length) {
     embed.addFields(fields);
   }
 
-  const thumbnailUrl = guild.iconURL({ extension: 'png', size: 256 })
-    || member.client.user?.displayAvatarURL({ extension: 'png', size: 256 });
+  const thumbnailUrl = branding.logoUrl || member.client.user?.displayAvatarURL({ extension: 'png', size: 256 });
 
   if (thumbnailUrl) {
     embed.setThumbnail(thumbnailUrl);
   }
 
+  if (welcome.bannerUrl) {
+    embed.setImage(welcome.bannerUrl);
+  }
+
   return embed;
 };
 
-module.exports = (member, setup = null) => (setup
-  ? createBuiltServerWelcomeEmbed(member, setup)
-  : createZeroLimitWelcomeEmbed(member));
+module.exports = (member, setup = null) => {
+  const profile = readGuildProfile(member.guild?.id);
+  const isUntouchedHomeServer = !setup && !profile && config.guildId && member.guild?.id === config.guildId;
+
+  return isUntouchedHomeServer
+    ? createZeroLimitWelcomeEmbed(member)
+    : createServerWelcomeEmbed(member, setup, profile);
+};

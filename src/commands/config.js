@@ -1,0 +1,300 @@
+const {
+  MessageFlags,
+  PermissionFlagsBits,
+  SlashCommandBuilder,
+} = require('discord.js');
+const logger = require('../utils/logger');
+const {
+  deleteGuildProfile,
+  formatColor,
+  isHttpUrl,
+  parseColor,
+  readGuildProfile,
+  updateGuildProfile,
+} = require('../services/guildProfileStore');
+const { resolveGuildBranding } = require('../services/guildBranding');
+const { getThemeColor, listColorThemes, normalizeThemeName } = require('../services/colorThemes');
+const { readGuildSetup } = require('../services/guildSetupStore');
+const { refreshFeaturePanels } = require('../services/featurePanels');
+const { recolorBotEmbeds, recolorBuiltRoles, themeColorMapper } = require('../services/roleRecolorService');
+const { createGuildProfileEmbed } = require('../embeds/guildProfileEmbed');
+
+/*
+ * /config: what members of THIS server see in the bot's messages.
+ * Every change re-renders the panels already posted so the server stays
+ * coherent. Requires "Manage server".
+ */
+
+const ephemeral = { flags: MessageFlags.Ephemeral };
+
+const canConfigure = (member) => Boolean(member?.permissions?.has(PermissionFlagsBits.ManageGuild));
+
+/**
+ * Re-renders panels (and, after a color change, the bot's older embeds).
+ */
+const refreshServerContent = async (guild, notes, colorMapper = null) => {
+  const setup = readGuildSetup(guild.id);
+
+  if (!setup) {
+    return;
+  }
+
+  const panels = await refreshFeaturePanels(guild, setup.features).catch((error) => ({
+    updated: 0,
+    warnings: [error.message],
+  }));
+
+  if (panels.updated) {
+    notes.push(`🔄 ${panels.updated} panneau(x) mis à jour.`);
+  }
+
+  panels.warnings.slice(0, 3).forEach((warning) => notes.push(`⚠️ ${warning}`));
+
+  if (colorMapper) {
+    const embeds = await recolorBotEmbeds(guild, setup, colorMapper).catch(() => ({ messages: 0, failed: 1 }));
+
+    if (embeds.messages) {
+      notes.push(`🎨 ${embeds.messages} message(s) du bot recoloré(s).`);
+    }
+  }
+};
+
+const handleColor = async (interaction, notes) => {
+  const value = interaction.options.getString('valeur', true);
+  const themeName = normalizeThemeName(value);
+  const color = themeName ? getThemeColor(themeName) : parseColor(value);
+
+  if (color === null) {
+    return 'Couleur invalide. Choisis un thème proposé ou écris un code comme `#0461EA`.';
+  }
+
+  const guild = interaction.guild;
+  const previousColor = resolveGuildBranding(guild).color;
+  const setup = readGuildSetup(guild.id);
+  const recolorRoles = interaction.options.getBoolean('roles') !== false;
+
+  updateGuildProfile(guild.id, (draft) => ({ ...draft, branding: { ...draft.branding, color } }), interaction.user.id);
+  notes.push(`🎨 Couleur des messages : ${formatColor(color)}.`);
+
+  let colorMapper = (current) => (current === previousColor ? color : null);
+
+  // A theme switch moves every shade (roles and embeds) together; a plain
+  // color only replaces the previous main color.
+  if (themeName && setup && recolorRoles) {
+    colorMapper = themeColorMapper(setup.theme, themeName);
+    const roles = await recolorBuiltRoles(guild, setup, themeName, {
+      reason: `Color theme changed by ${interaction.user.tag}`,
+    });
+    notes.push(`🎭 ${roles.recolored} rôle(s) recoloré(s)${roles.failed ? `, ${roles.failed} en échec` : ''}.`);
+  }
+
+  await refreshServerContent(guild, notes, colorMapper);
+  return null;
+};
+
+const handleText = async (interaction, notes, field) => {
+  const value = interaction.options.getString('texte', true).trim();
+  const labels = { name: 'Nom affiché', footer: 'Pied de message' };
+
+  updateGuildProfile(interaction.guild.id, (draft) => ({
+    ...draft,
+    branding: { ...draft.branding, [field]: value },
+  }), interaction.user.id);
+  notes.push(`✏️ ${labels[field]} : ${value}.`);
+  await refreshServerContent(interaction.guild, notes);
+  return null;
+};
+
+const handleLogo = async (interaction, notes) => {
+  const url = interaction.options.getString('lien');
+
+  if (url && !isHttpUrl(url)) {
+    return 'Le lien du logo doit commencer par `https://`.';
+  }
+
+  updateGuildProfile(interaction.guild.id, (draft) => {
+    const branding = { ...draft.branding };
+
+    if (url) {
+      branding.logoUrl = url;
+    } else {
+      delete branding.logoUrl;
+    }
+
+    return { ...draft, branding };
+  }, interaction.user.id);
+  notes.push(url ? '🖼️ Logo mis à jour.' : '🖼️ Logo retiré : l\'icône du serveur est utilisée.');
+  return null;
+};
+
+const handleWelcome = async (interaction, notes) => {
+  const title = interaction.options.getString('titre');
+  const message = interaction.options.getString('message');
+  const banner = interaction.options.getString('banniere');
+  const enabled = interaction.options.getBoolean('actif');
+
+  if (banner && banner !== 'aucune' && !isHttpUrl(banner)) {
+    return 'Le lien de la bannière doit commencer par `https://` (ou écris `aucune` pour la retirer).';
+  }
+
+  if (title === null && message === null && banner === null && enabled === null) {
+    return 'Indique au moins un changement : titre, message, bannière ou actif.';
+  }
+
+  updateGuildProfile(interaction.guild.id, (draft) => {
+    const welcome = { ...draft.welcome };
+
+    if (title !== null) welcome.title = title;
+    if (message !== null) welcome.message = message.replace(/\\n/g, '\n');
+    if (banner === 'aucune') delete welcome.bannerUrl;
+    else if (banner !== null) welcome.bannerUrl = banner;
+    if (enabled === true) delete welcome.enabled;
+    if (enabled === false) welcome.enabled = false;
+
+    return { ...draft, welcome };
+  }, interaction.user.id);
+  notes.push('👋 Message de bienvenue mis à jour.');
+  return null;
+};
+
+const handleReset = async (interaction, notes) => {
+  const removed = deleteGuildProfile(interaction.guild.id);
+  notes.push(removed ? '♻️ Personnalisation supprimée : les valeurs par défaut sont utilisées.' : 'Rien à réinitialiser.');
+
+  if (removed) {
+    await refreshServerContent(interaction.guild, notes);
+  }
+
+  return null;
+};
+
+module.exports = {
+  data: new SlashCommandBuilder()
+    .setName('config')
+    .setDescription('Personnaliser ce que le bot affiche sur ce serveur.')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .setDMPermission(false)
+    .addSubcommand((subcommand) => subcommand
+      .setName('voir')
+      .setDescription('Voir la personnalisation actuelle.'))
+    .addSubcommand((subcommand) => subcommand
+      .setName('couleur')
+      .setDescription('Changer la couleur du serveur (messages, panneaux, rôles créés par le bot).')
+      .addStringOption((option) => option
+        .setName('valeur')
+        .setDescription('Un thème (rouge, violet...) ou un code couleur comme #0461EA.')
+        .setRequired(true)
+        .setAutocomplete(true))
+      .addBooleanOption((option) => option
+        .setName('roles')
+        .setDescription('Recolorer aussi les rôles créés par le bot (thèmes uniquement, oui par défaut).')
+        .setRequired(false)))
+    .addSubcommand((subcommand) => subcommand
+      .setName('nom')
+      .setDescription('Nom affiché dans les messages du bot (par défaut : le nom du serveur).')
+      .addStringOption((option) => option
+        .setName('texte')
+        .setDescription('Le nom à afficher.')
+        .setRequired(true)
+        .setMaxLength(80)))
+    .addSubcommand((subcommand) => subcommand
+      .setName('pied')
+      .setDescription('Texte en bas des messages du bot (par défaut : le nom affiché).')
+      .addStringOption((option) => option
+        .setName('texte')
+        .setDescription('Le texte du pied de message.')
+        .setRequired(true)
+        .setMaxLength(120)))
+    .addSubcommand((subcommand) => subcommand
+      .setName('logo')
+      .setDescription('Logo affiché dans les messages du bot (vide = icône du serveur).')
+      .addStringOption((option) => option
+        .setName('lien')
+        .setDescription('Lien https de l\'image. Laisse vide pour revenir à l\'icône du serveur.')
+        .setRequired(false)))
+    .addSubcommand((subcommand) => subcommand
+      .setName('bienvenue')
+      .setDescription('Message envoyé quand quelqu\'un rejoint le serveur.')
+      .addStringOption((option) => option
+        .setName('titre')
+        .setDescription('Titre. Variables : {membre} {pseudo} {serveur} {nombre}.')
+        .setRequired(false)
+        .setMaxLength(256))
+      .addStringOption((option) => option
+        .setName('message')
+        .setDescription('Texte. Variables : {membre} {pseudo} {serveur} {nombre}. \\n pour aller à la ligne.')
+        .setRequired(false)
+        .setMaxLength(1500))
+      .addStringOption((option) => option
+        .setName('banniere')
+        .setDescription('Lien https d\'une image en bas du message, ou « aucune ».')
+        .setRequired(false))
+      .addBooleanOption((option) => option
+        .setName('actif')
+        .setDescription('Activer ou désactiver le message de bienvenue.')
+        .setRequired(false)))
+    .addSubcommand((subcommand) => subcommand
+      .setName('reinitialiser')
+      .setDescription('Revenir aux valeurs par défaut (nom et icône du serveur).')),
+  async autocomplete(interaction) {
+    const focused = String(interaction.options.getFocused() || '').toLowerCase();
+    const choices = listColorThemes()
+      .filter((theme) => theme.value.includes(focused) || theme.label.toLowerCase().includes(focused))
+      .map((theme) => ({ name: `${theme.label} (${theme.color})`, value: theme.value }));
+
+    if (/^#?[0-9a-f]{6}$/i.test(focused)) {
+      choices.unshift({ name: `Couleur ${focused.startsWith('#') ? focused : `#${focused}`}`, value: focused });
+    }
+
+    await interaction.respond(choices.slice(0, 25));
+  },
+  async execute(interaction) {
+    if (!interaction.inGuild()) {
+      await interaction.reply({ content: 'Cette commande s\'utilise dans un serveur.', ...ephemeral });
+      return;
+    }
+
+    if (!canConfigure(interaction.member)) {
+      await interaction.reply({ content: 'Il faut la permission **Gérer le serveur**.', ...ephemeral });
+      return;
+    }
+
+    const subcommand = interaction.options.getSubcommand();
+
+    if (subcommand === 'voir') {
+      await interaction.reply({ embeds: [createGuildProfileEmbed(interaction.guild)], ...ephemeral });
+      return;
+    }
+
+    await interaction.deferReply(ephemeral);
+    const notes = [];
+    const handlers = {
+      couleur: () => handleColor(interaction, notes),
+      nom: () => handleText(interaction, notes, 'name'),
+      pied: () => handleText(interaction, notes, 'footer'),
+      logo: () => handleLogo(interaction, notes),
+      bienvenue: () => handleWelcome(interaction, notes),
+      reinitialiser: () => handleReset(interaction, notes),
+    };
+
+    const error = handlers[subcommand]
+      ? await handlers[subcommand]()
+      : 'Sous-commande inconnue.';
+
+    if (error) {
+      await interaction.editReply({ content: error });
+      return;
+    }
+
+    logger.info('Server profile changed', {
+      guildId: interaction.guildId,
+      userId: interaction.user.id,
+      change: subcommand,
+      customized: Boolean(readGuildProfile(interaction.guildId)),
+    });
+
+    await interaction.editReply({
+      embeds: [createGuildProfileEmbed(interaction.guild, { title: 'Personnalisation mise à jour', notes })],
+    });
+  },
+};

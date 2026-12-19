@@ -4,12 +4,22 @@ const createWelcomeEmbed = require('../embeds/welcomeEmbed');
 const logger = require('../utils/logger');
 const { getGuildBinding, readGuildSetup } = require('../services/guildSetupStore');
 const { requestCounterRefresh } = require('../services/counterService');
+const { readGuildProfile } = require('../services/guildProfileStore');
+const { isHomeGuild } = require('../utils/homeGuild');
 
 module.exports = {
   name: 'guildMemberAdd',
   async execute(member) {
     requestCounterRefresh(member.guild);
-    const welcomeChannelId = config.welcomeChannelId || getGuildBinding(member.guild.id, 'welcomeChannelId');
+
+    if (readGuildProfile(member.guild.id)?.welcome?.enabled === false) {
+      logger.info('Welcome message disabled for this server', { guildId: member.guild.id });
+      return;
+    }
+
+    // WELCOME_CHANNEL_ID belongs to the home server (GUILD_ID) only.
+    const envChannelId = isHomeGuild(member.guild.id) ? config.welcomeChannelId : '';
+    const welcomeChannelId = envChannelId || getGuildBinding(member.guild.id, 'welcomeChannelId');
 
     if (!welcomeChannelId) {
       logger.warn('Skipping welcome message because no welcome channel is configured', { guildId: member.guild.id });

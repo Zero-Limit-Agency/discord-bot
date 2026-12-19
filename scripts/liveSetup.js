@@ -1,7 +1,7 @@
 /**
  * Builds a server from a template on a real Discord guild, without slash commands.
  *
- *   npm run live-setup -- --guild <id> --template <slug> [--style <style>] [--reset] [--check]
+ *   npm run live-setup -- --guild <id> --template <slug> [--style <style>] [--theme <couleur>] [--reset] [--check]
  *
  * --check only reads the guild (channels, roles, bot position) and runs the
  * preparation (dry run, permissions, preflight). Nothing is created or deleted.
@@ -12,7 +12,7 @@ const logger = require('../src/utils/logger');
 const { prepareServerSetup, runServerSetup } = require('../src/services/serverSetupService');
 
 const parseArgs = (argv) => {
-  const args = { guild: null, template: null, style: null, reset: false, check: false, rollback: true };
+  const args = { guild: null, template: null, style: null, theme: null, reset: false, check: false, rollback: true };
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -29,6 +29,7 @@ const parseArgs = (argv) => {
       case '--guild': args.guild = next(); break;
       case '--template': args.template = next(); break;
       case '--style': args.style = next(); break;
+      case '--theme': args.theme = next(); break;
       case '--reset': args.reset = true; break;
       case '--check': args.check = true; break;
       case '--no-rollback': args.rollback = false; break;
@@ -114,11 +115,12 @@ const main = async () => {
       return 0;
     }
 
-    console.log(`\nPréparation : template=${args.template} style=${args.style || '(modèle)'} reset=${args.reset}`);
+    console.log(`\nPréparation : template=${args.template} style=${args.style || '(modèle)'} couleur=${args.theme || '(modèle)'} reset=${args.reset}`);
     const prepared = await prepareServerSetup({
       guild,
       templateSlug: args.template,
       style: args.style,
+      theme: args.theme,
       reset: args.reset,
     });
 

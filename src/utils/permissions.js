@@ -1,6 +1,7 @@
 const { PermissionFlagsBits } = require('discord.js');
 const config = require('../config');
 const { getGuildBinding } = require('../services/guildSetupStore');
+const { isHomeGuild } = require('./homeGuild');
 
 /**
  * Staff = Administrator, or a role listed in STAFF_ROLE_IDS, or a staff role
@@ -8,8 +9,18 @@ const { getGuildBinding } = require('../services/guildSetupStore');
  */
 const getStaffRoleIds = (guildId) => {
   const storedRoleIds = guildId ? getGuildBinding(guildId, 'staffRoleIds') || [] : [];
-  return Array.from(new Set([...config.staffRoleIds, ...storedRoleIds]));
+  // STAFF_ROLE_IDS from the .env only describe the home server's roles.
+  const envRoleIds = isHomeGuild(guildId) ? config.staffRoleIds : [];
+  return Array.from(new Set([...envRoleIds, ...storedRoleIds]));
 };
+
+/**
+ * Bot owners (BOT_OWNER_IDS) run the server builder for clients. Without
+ * the variable, anyone allowed by Discord permissions can use it.
+ */
+const isBotOwner = (userId) => config.botOwnerIds.includes(String(userId || ''));
+const builderRestrictedToOwners = () => config.botOwnerIds.length > 0;
+const canUseServerBuilder = (userId) => !builderRestrictedToOwners() || isBotOwner(userId);
 
 const isStaffMember = (member) => {
   if (!member) {
@@ -30,6 +41,8 @@ const isStaffMember = (member) => {
 };
 
 module.exports = {
+  canUseServerBuilder,
   getStaffRoleIds,
+  isBotOwner,
   isStaffMember,
 };
