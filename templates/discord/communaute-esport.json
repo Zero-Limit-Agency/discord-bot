@@ -3,14 +3,14 @@
   "description": "Grand serveur esport et communauté : statistiques en direct, pôles par jeu, vocaux Duo/Trio/Squad, vocaux temporaires, tickets, choix des rôles, scène événements et espace staff.",
   "style": "zla",
   "roles": [
-    { "id": "fondateur", "name": "Fondateur", "color": "#5A0F24", "hoist": true, "mentionable": false, "permissions": ["administrator"] },
-    { "id": "admin", "name": "Admin", "color": "#7A1632", "hoist": true, "mentionable": false, "permissions": ["view_channel", "manage_guild", "manage_roles", "manage_channels", "manage_events", "view_audit_log", "kick_members", "ban_members", "moderate_members", "manage_nicknames", "manage_messages", "manage_threads", "mention_everyone", "move_members", "mute_members", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
-    { "id": "modo", "name": "Modérateur", "color": "#A63A58", "hoist": true, "mentionable": true, "permissions": ["view_channel", "moderate_members", "kick_members", "manage_messages", "manage_threads", "manage_nicknames", "move_members", "mute_members", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
-    { "id": "support", "name": "Support", "color": "#B8506E", "hoist": true, "mentionable": true, "permissions": ["view_channel", "manage_messages", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
-    { "id": "recruteur", "name": "Recruteur", "color": "#C76A86", "hoist": false, "mentionable": true, "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
+    { "id": "fondateur", "name": "Fondateur", "color": "#03358A", "hoist": true, "mentionable": false, "permissions": ["administrator"] },
+    { "id": "admin", "name": "Admin", "color": "#0461EA", "hoist": true, "mentionable": false, "permissions": ["view_channel", "manage_guild", "manage_roles", "manage_channels", "manage_events", "view_audit_log", "kick_members", "ban_members", "moderate_members", "manage_nicknames", "manage_messages", "manage_threads", "mention_everyone", "move_members", "mute_members", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
+    { "id": "modo", "name": "Modérateur", "color": "#2D8CF0", "hoist": true, "mentionable": true, "permissions": ["view_channel", "moderate_members", "kick_members", "manage_messages", "manage_threads", "manage_nicknames", "move_members", "mute_members", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
+    { "id": "support", "name": "Support", "color": "#5AB4F9", "hoist": true, "mentionable": true, "permissions": ["view_channel", "manage_messages", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
+    { "id": "recruteur", "name": "Recruteur", "color": "#8CCBFB", "hoist": false, "mentionable": true, "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
     { "id": "joueur-pro", "name": "Joueur Pro", "color": "#D4AF37", "hoist": true, "mentionable": true, "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
     { "id": "createur", "name": "Créateur", "color": "#9B59B6", "hoist": true, "mentionable": true, "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
-    { "id": "vip", "name": "VIP", "color": "#E0B0C0", "hoist": true, "mentionable": false, "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
+    { "id": "vip", "name": "VIP", "color": "#A9D8FC", "hoist": true, "mentionable": false, "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"] },
     { "id": "membre", "name": "Membre", "color": "#8E8E93", "hoist": false, "mentionable": false, "permissions": ["view_channel", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions", "use_external_emojis"] },
     { "id": "notif-annonces", "name": "🔔 Annonces", "color": "#4A4A4F", "hoist": false, "mentionable": true, "permissions": [] },
     { "id": "notif-events", "name": "🎉 Événements", "color": "#4A4A4F", "hoist": false, "mentionable": true, "permissions": [] },
@@ -139,8 +139,8 @@
     { "id": "entretien", "emoji": "🤝", "name": "Entretien", "type": "voice", "categoryId": "staff", "userLimit": 2 }
   ],
   "welcomeEmbeds": [
-    { "channelId": "bienvenue", "title": "Bienvenue dans la communauté", "description": "Lis les règles, choisis tes rôles dans le salon dédié puis rejoins un vocal pour jouer avec nous.", "color": "#7A1632" },
-    { "channelId": "regles", "title": "Règles du serveur", "description": "1. Respect et fair-play, en jeu comme sur le serveur.\n2. Pas de triche, de spam ni de pub sans accord du staff.\n3. Chaque salon a son sujet.\n4. Pas de contenu choquant ou illégal.\n5. Un souci ? Ouvre un ticket dans le support.\n6. Le staff a le dernier mot.", "color": "#7A1632" }
+    { "channelId": "bienvenue", "title": "Bienvenue dans la communauté", "description": "Lis les règles, choisis tes rôles dans le salon dédié puis rejoins un vocal pour jouer avec nous.", "color": "#0461EA" },
+    { "channelId": "regles", "title": "Règles du serveur", "description": "1. Respect et fair-play, en jeu comme sur le serveur.\n2. Pas de triche, de spam ni de pub sans accord du staff.\n3. Chaque salon a son sujet.\n4. Pas de contenu choquant ou illégal.\n5. Un souci ? Ouvre un ticket dans le support.\n6. Le staff a le dernier mot.", "color": "#0461EA" }
   ],
   "onboardingChannelId": "bienvenue",
   "settings": {

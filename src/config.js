@@ -129,8 +129,8 @@ const config = {
     ? path.resolve(process.env.DATA_DIR.trim())
     : path.join(process.cwd(), '.data'),
   branding: {
-    name: 'Zero Limit Agency',
-    color: 0x7a1632,
+    name: 'Zero Limit',
+    color: 0x0461ea,
   },
 };
 

@@ -11,11 +11,11 @@ const createRulesEmbeds = () => {
     createBaseEmbed(
       'RULES',
       [
-        'Welcome to **Zero Limit Agency**.',
+        'Welcome to **Zero Limit**.',
         '',
         'This server is a professional space dedicated to the agency, projects, collaborations, training, opportunities and community updates.',
         '',
-        'By staying on this server, you agree to respect the rules below, the members, the staff, and the image of Zero Limit Agency.',
+        'By staying on this server, you agree to respect the rules below, the members, the staff, and the image of Zero Limit.',
         '',
         'Please also respect Discord’s Terms of Service and Community Guidelines.',
       ].join('\n'),
@@ -57,7 +57,7 @@ const createRulesEmbeds = () => {
         '',
         'Information related to clients, players, managers, partners, staff and agency projects must be treated seriously.',
         '',
-        'This server represents Zero Limit Agency, and members are expected to behave professionally in important channels.',
+        'This server represents Zero Limit, and members are expected to behave professionally in important channels.',
       ].join('\n'),
     ),
     createBaseEmbed(
@@ -87,7 +87,7 @@ const createRulesEmbeds = () => {
     createBaseEmbed(
       'Final Words',
       [
-        'Zero Limit Agency is built around ambition, structure, trust and progression.',
+        'Zero Limit is built around ambition, structure, trust and progression.',
         '',
         'Respect the server, respect the people, protect internal information, and help us keep this place clean, serious and useful.',
       ].join('\n'),

@@ -5,7 +5,7 @@
     {
       "id": "createur",
       "name": "Créateur",
-      "color": "#7A1632",
+      "color": "#0461EA",
       "hoist": true,
       "mentionable": false,
       "permissions": ["view_channel", "manage_guild", "manage_roles", "manage_channels", "manage_events", "view_audit_log", "kick_members", "ban_members", "moderate_members", "manage_messages", "manage_threads", "mention_everyone", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"]
@@ -13,7 +13,7 @@
     {
       "id": "modo",
       "name": "Modo",
-      "color": "#A63A58",
+      "color": "#2D8CF0",
       "hoist": true,
       "mentionable": true,
       "permissions": ["view_channel", "moderate_members", "kick_members", "manage_messages", "manage_threads", "manage_nicknames", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"]
@@ -93,13 +93,13 @@
       "channelId": "bienvenue",
       "title": "Bienvenue !",
       "description": "Merci de rejoindre la communauté. Lis les règles, active les notifications des lives et viens discuter.",
-      "color": "#7A1632"
+      "color": "#0461EA"
     },
     {
       "channelId": "regles",
       "title": "Règles",
       "description": "1. Bienveillance avant tout.\n2. Pas de spam ni d'auto-promo.\n3. Pas de spoilers sans balise.\n4. Les modos ont le dernier mot.",
-      "color": "#7A1632"
+      "color": "#0461EA"
     }
   ],
   "onboardingChannelId": "bienvenue",

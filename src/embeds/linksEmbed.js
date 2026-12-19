@@ -11,7 +11,7 @@ const createLinksEmbeds = () => [
   createBaseEmbed(
     'OFFICIAL LINKS',
     [
-      'Use this channel to find the main Zero Limit Agency links, official platforms and community access points.',
+      'Use this channel to find the main Zero Limit links, official platforms and community access points.',
       '',
       'Everything important is listed below so you can quickly access the website, socials and official pages.',
     ].join('\n'),
@@ -22,7 +22,7 @@ const createLinksEmbeds = () => [
   createBaseEmbed(
     'SOCIALS',
     [
-      'Follow Zero Limit Agency across our public platforms to stay updated with content, announcements and new releases.',
+      'Follow Zero Limit across our public platforms to stay updated with content, announcements and new releases.',
     ].join('\n'),
   ).addFields(
     { name: '\u{1D54F} X / Twitter', value: '[@z0agency](https://x.com/z0agency)' },
@@ -31,7 +31,7 @@ const createLinksEmbeds = () => [
   createBaseEmbed(
     'DISCORD',
     [
-      'Join the official Zero Limit Agency community server and stay connected with announcements, support and discussions.',
+      'Join the official Zero Limit community server and stay connected with announcements, support and discussions.',
     ].join('\n'),
   ).addFields(
     { name: '\u{1F4AC} Discord Invite', value: '[Join the Discord](https://discord.gg/bHyFWm6tnt)' },

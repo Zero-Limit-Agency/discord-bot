@@ -8,7 +8,7 @@ const config = require('../config');
 const logger = require('../utils/logger');
 const { isStaffMember } = require('../utils/permissions');
 
-const DEFAULT_ANNOUNCE_COLOR = config.branding.color || 0x7a1632;
+const DEFAULT_ANNOUNCE_COLOR = config.branding.color || 0x0461ea;
 const ANNOUNCE_PERMISSION_ERROR = 'You do not have permission to use this command.';
 const ANNOUNCE_CHANNEL_ERROR = 'I cannot send embeds in that channel.';
 
@@ -79,7 +79,7 @@ module.exports = {
       .setRequired(false))
     .addStringOption((option) => option
       .setName('color')
-      .setDescription('Optional hex color such as #7A1632.')
+      .setDescription('Optional hex color such as #0461EA.')
       .setRequired(false))
     .addStringOption((option) => option
       .setName('mention')
@@ -110,7 +110,7 @@ module.exports = {
 
     if (color === null) {
       await interaction.reply({
-        content: 'Invalid color. Use a 6-digit hex value such as `#7A1632`.',
+        content: 'Invalid color. Use a 6-digit hex value such as `#0461EA`.',
         flags: MessageFlags.Ephemeral,
       });
       return;

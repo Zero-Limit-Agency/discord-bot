@@ -1,6 +1,6 @@
-# Zero Limit Agency Discord Bot
+# Zero Limit Discord Bot
 
-Node.js bot (`discord.js` v14) for Zero Limit Agency: it builds complete Discord servers from templates, welcomes new members, posts announcements, and watches the website status and social feeds.
+Node.js bot (`discord.js` v14) for Zero Limit: it builds complete Discord servers from templates, welcomes new members, posts announcements, and watches the website status and social feeds.
 
 ## Installation
 1. Install dependencies:
@@ -86,7 +86,7 @@ AI drafts from `/build` are saved in `templates/drafts/`.
   "name": "My Server",
   "description": "Optional.",
   "roles": [
-    { "id": "staff", "name": "Staff", "color": "#7A1632", "hoist": true, "mentionable": true,
+    { "id": "staff", "name": "Staff", "color": "#0461EA", "hoist": true, "mentionable": true,
       "permissions": ["view_channel", "kick_members", "moderate_members", "manage_messages"] }
   ],
   "categories": [
@@ -103,7 +103,7 @@ AI drafts from `/build` are saved in `templates/drafts/`.
     { "id": "staff-voice", "name": "Staff Voice", "type": "voice", "categoryId": "team", "userLimit": 5 }
   ],
   "welcomeEmbeds": [
-    { "channelId": "staff-chat", "title": "Welcome", "description": "Text", "color": "#7A1632",
+    { "channelId": "staff-chat", "title": "Welcome", "description": "Text", "color": "#0461EA",
       "fields": [{ "name": "Tip", "value": "Text", "inline": true }] }
   ],
   "onboardingChannelId": "staff-chat",
@@ -174,7 +174,7 @@ Add one of these keys to a channel:
 - `"ticketPanel": { "title", "description", "buttonLabel", "categoryId" }` on a text channel: posts a button that opens a private `ticket-0001` channel for the member and the staff roles. Closing asks for a confirmation; a transcript (`ticket-0001.txt`) is then posted in `bindings.logsChannelId`, where openings and closings are logged too.
 - `"rolePanel": { "title", "description", "roles": ["role-id", ...] }` on a text channel: posts a menu of up to 25 roles. Picking a role toggles it (added if missing, removed if present); roles left unpicked are never touched. Roles with admin or moderation permissions are never given.
 
-Members who join a server built by the bot get a French welcome embed in the welcome channel, pointing to the rules (`settings.rulesChannelId`), the role menu and the ticket channel. Other servers keep the Zero Limit Agency welcome.
+Members who join a server built by the bot get a French welcome embed in the welcome channel, pointing to the rules (`settings.rulesChannelId`), the role menu and the ticket channel. Other servers keep the Zero Limit welcome.
 
 The bot needs **Move Members** for temporary voice channels (Administrator covers it). The `GuildVoiceStates` intent is used; it is not privileged, nothing to enable in the Developer Portal.
 
@@ -190,7 +190,7 @@ The bot needs **Move Members** for temporary voice channels (Administrator cover
 ## Social Auto-Post
 - `SOCIAL_FEEDS_JSON` is a JSON array of RSS/Atom feeds:
   ```json
-  [{ "platform": "X", "name": "Zero Limit Agency", "username": "@Z0Agency", "url": "URL_FEED_X" }]
+  [{ "platform": "X", "name": "Zero Limit", "username": "@Z0Agency", "url": "URL_FEED_X" }]
   ```
 - The bot does not use the X or TikTok APIs. Use any RSS/Atom source (RSSHub or similar).
 - On the first successful run, current items are marked as already seen to avoid reposting old content.

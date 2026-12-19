@@ -6,7 +6,7 @@ Last updated: 2026-12-17
 
 ## Goal
 
-Move the Zero Limit Agency Discord bot from a local-PC-dependent workflow to a GitHub-first, cloud-ready workflow without losing local-only code, configuration, or operational state.
+Move the Zero Limit Discord bot from a local-PC-dependent workflow to a GitHub-first, cloud-ready workflow without losing local-only code, configuration, or operational state.
 
 ## Current Reality
 

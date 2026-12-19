@@ -82,7 +82,7 @@ const renameStatusChannel = async (client, status) => {
     return;
   }
 
-  await channel.setName(nextName, 'Zero Limit Agency site status update');
+  await channel.setName(nextName, 'Zero Limit site status update');
   logger.info('Status channel renamed', { channelId: channel.id, status, nextName });
 };
 

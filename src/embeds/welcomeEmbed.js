@@ -5,10 +5,10 @@ const config = require('../config');
  * Welcome embed sent when a member joins.
  * - Guilds built by the server builder get a French embed about that server,
  *   pointing to its rules, role menu and ticket channels.
- * - Other guilds keep the Zero Limit Agency welcome.
+ * - Other guilds keep the Zero Limit welcome.
  */
 
-const createAgencyWelcomeEmbed = (member) => {
+const createZeroLimitWelcomeEmbed = (member) => {
   const botAvatarUrl = member.client.user
     ? member.client.user.displayAvatarURL({ extension: 'png', size: 512 })
     : null;
@@ -16,8 +16,8 @@ const createAgencyWelcomeEmbed = (member) => {
 
   const embed = new EmbedBuilder()
     .setColor(config.branding.color)
-    .setTitle('Welcome to Zero Limit Agency')
-    .setDescription('Welcome to the official Zero Limit Agency Discord server. Start by checking the key links below and make sure to read the rules before interacting.')
+    .setTitle('Welcome to Zero Limit')
+    .setDescription('Welcome to the official Zero Limit Discord server. Start by checking the key links below and make sure to read the rules before interacting.')
     .addFields(
       { name: '\u{1F310} Website', value: '[Visit our website](https://zerolimit.agency)' },
       { name: '\u{1D54F} Follow on X', value: '[Follow @Z0Agency](https://x.com/Z0Agency)' },
@@ -78,4 +78,4 @@ const createBuiltServerWelcomeEmbed = (member, setup) => {
 
 module.exports = (member, setup = null) => (setup
   ? createBuiltServerWelcomeEmbed(member, setup)
-  : createAgencyWelcomeEmbed(member));
+  : createZeroLimitWelcomeEmbed(member));

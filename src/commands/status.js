@@ -20,7 +20,7 @@ module.exports = {
 
     await interaction.reply({
       content: [
-        '**Zero Limit Agency Bot Status**',
+        '**Zero Limit Bot Status**',
         'Status: online',
         `Ping: ${ping}ms`,
         `Uptime: ${uptime}`,

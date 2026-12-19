@@ -5,7 +5,7 @@
     {
       "id": "admin",
       "name": "Admin",
-      "color": "#7A1632",
+      "color": "#0461EA",
       "hoist": true,
       "mentionable": false,
       "permissions": ["view_channel", "manage_guild", "manage_roles", "manage_channels", "manage_events", "view_audit_log", "kick_members", "ban_members", "moderate_members", "manage_nicknames", "manage_messages", "manage_threads", "mention_everyone", "move_members", "mute_members", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"]
@@ -13,7 +13,7 @@
     {
       "id": "modo",
       "name": "Modérateur",
-      "color": "#A63A58",
+      "color": "#2D8CF0",
       "hoist": true,
       "mentionable": true,
       "permissions": ["view_channel", "moderate_members", "kick_members", "manage_messages", "manage_threads", "manage_nicknames", "move_members", "mute_members", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"]
@@ -21,7 +21,7 @@
     {
       "id": "animateur",
       "name": "Animateur",
-      "color": "#C2185B",
+      "color": "#31A5F8",
       "hoist": true,
       "mentionable": true,
       "permissions": ["view_channel", "manage_events", "create_events", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions", "mention_everyone"]
@@ -106,13 +106,13 @@
       "channelId": "bienvenue",
       "title": "Bienvenue dans la communauté",
       "description": "Lis les règles, présente-toi dans la discussion et rejoins un vocal pour jouer avec nous.",
-      "color": "#7A1632"
+      "color": "#0461EA"
     },
     {
       "channelId": "regles",
       "title": "Règles",
       "description": "1. Respect et fair-play, en jeu comme sur le serveur.\n2. Pas de triche, pas de spam, pas de pub.\n3. Les salons ont chacun leur sujet.\n4. Le staff a le dernier mot.",
-      "color": "#7A1632"
+      "color": "#0461EA"
     }
   ],
   "onboardingChannelId": "bienvenue",

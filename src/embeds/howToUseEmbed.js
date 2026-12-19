@@ -10,7 +10,7 @@ const createHowToUseEmbeds = () => [
   createBaseEmbed(
     'HOW TO USE',
     [
-      'Welcome to **Zero Limit Agency**.',
+      'Welcome to **Zero Limit**.',
       '',
       'This Discord is built to keep everything clear, organized and professional.',
       'Use this guide to understand where to go, what each category is for, and how to interact with the agency.',
@@ -19,13 +19,13 @@ const createHowToUseEmbeds = () => [
   createBaseEmbed(
     '01 - Status',
     [
-      'The **STATUS** category shows the current state of the Zero Limit Agency website.',
+      'The **STATUS** category shows the current state of the Zero Limit website.',
       '',
       '- `\u{1F7E2}\u30FBsite-online` means the website is available.',
       '- `\u{1F7E0}\u30FBsite-maintenance` means the website is temporarily under maintenance.',
       '- `\u{1F534}\u30FBsite-offline` means the bot cannot currently read the website status or there may be an issue.',
       '',
-      'This channel is updated automatically by the Zero Limit Agency bot.',
+      'This channel is updated automatically by the Zero Limit bot.',
     ].join('\n'),
   ),
   createBaseEmbed(
@@ -49,7 +49,7 @@ const createHowToUseEmbeds = () => [
       '- `\u{1F4E2}\u30FBannouncements` - important agency announcements.',
       '- `\u{1F4F1}\u30FBsocials` - social media alerts, such as new TikToks, posts or updates.',
       '',
-      'Check these channels to stay updated with Zero Limit Agency.',
+      'Check these channels to stay updated with Zero Limit.',
     ].join('\n'),
   ),
   createBaseEmbed(

@@ -5,7 +5,7 @@
     {
       "id": "gerant",
       "name": "Gérant",
-      "color": "#7A1632",
+      "color": "#0461EA",
       "hoist": true,
       "mentionable": false,
       "permissions": ["view_channel", "manage_guild", "manage_roles", "manage_channels", "manage_events", "view_audit_log", "kick_members", "ban_members", "moderate_members", "manage_messages", "manage_threads", "mention_everyone", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"]
@@ -13,7 +13,7 @@
     {
       "id": "equipe",
       "name": "Équipe boutique",
-      "color": "#A63A58",
+      "color": "#2D8CF0",
       "hoist": true,
       "mentionable": true,
       "permissions": ["view_channel", "moderate_members", "manage_messages", "manage_threads", "manage_nicknames", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions", "mention_everyone"]
@@ -21,7 +21,7 @@
     {
       "id": "sav",
       "name": "SAV",
-      "color": "#C2185B",
+      "color": "#31A5F8",
       "hoist": true,
       "mentionable": true,
       "permissions": ["view_channel", "manage_messages", "manage_threads", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"]
@@ -129,7 +129,7 @@
       "channelId": "bienvenue",
       "title": "Bienvenue dans la boutique",
       "description": "Découvre les nouveautés, profite des promos et pose tes questions à l'équipe. Bon shopping !",
-      "color": "#7A1632",
+      "color": "#0461EA",
       "fields": [
         { "name": "Nouveautés", "value": "Les derniers produits arrivés.", "inline": true },
         { "name": "Promos", "value": "Codes et ventes flash.", "inline": true },
@@ -140,7 +140,7 @@
       "channelId": "regles",
       "title": "Règles",
       "description": "1. Respect envers les clients et l'équipe.\n2. Pas de publicité ni de revente non autorisée.\n3. Ne partagez jamais vos coordonnées bancaires sur Discord.\n4. Pour une commande, donnez uniquement votre numéro de commande.\n5. Les décisions de l'équipe sont à respecter.",
-      "color": "#7A1632"
+      "color": "#0461EA"
     }
   ],
   "onboardingChannelId": "bienvenue",

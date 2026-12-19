@@ -1,19 +1,19 @@
 {
-  "name": "Agence Zero Limit",
+  "name": "Zero Limit",
   "description": "Serveur premium d'agence : accueil soigné, vitrine des services, espace clients privé, équipe interne et modération prête à l'emploi.",
   "roles": [
     {
       "id": "fondateur",
       "name": "Fondateur",
-      "color": "#7A1632",
+      "color": "#0461EA",
       "hoist": true,
       "mentionable": false,
       "permissions": ["view_channel", "manage_guild", "manage_roles", "manage_channels", "view_audit_log", "kick_members", "ban_members", "moderate_members", "manage_nicknames", "manage_messages", "manage_threads", "mention_everyone", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"]
     },
     {
       "id": "equipe",
-      "name": "Équipe ZLA",
-      "color": "#A63A58",
+      "name": "Équipe Zero Limit",
+      "color": "#2D8CF0",
       "hoist": true,
       "mentionable": true,
       "permissions": ["view_channel", "view_audit_log", "moderate_members", "kick_members", "manage_nicknames", "manage_messages", "manage_threads", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions", "mention_everyone"]
@@ -21,7 +21,7 @@
     {
       "id": "moderation",
       "name": "Modération",
-      "color": "#C2185B",
+      "color": "#31A5F8",
       "hoist": true,
       "mentionable": true,
       "permissions": ["view_channel", "moderate_members", "kick_members", "manage_messages", "manage_threads", "manage_nicknames", "send_messages", "read_message_history", "embed_links", "attach_files", "add_reactions"]
@@ -90,7 +90,7 @@
     { "id": "support", "name": "╭・SUPPORT" }
   ],
   "channels": [
-    { "id": "accueil", "name": "👋・accueil", "type": "text", "categoryId": "bienvenue", "topic": "Bienvenue chez Zero Limit Agency." },
+    { "id": "accueil", "name": "👋・accueil", "type": "text", "categoryId": "bienvenue", "topic": "Bienvenue chez Zero Limit." },
     { "id": "regles", "name": "📜・règles", "type": "text", "categoryId": "bienvenue", "topic": "Les règles du serveur. Les lire, c'est les accepter." },
     { "id": "annonces", "name": "📢・annonces", "type": "announcement", "categoryId": "bienvenue", "topic": "Annonces officielles de l'agence." },
     { "id": "reseaux", "name": "🌐・réseaux", "type": "text", "categoryId": "bienvenue", "topic": "Nos dernières publications, postées automatiquement." },
@@ -119,9 +119,9 @@
   "welcomeEmbeds": [
     {
       "channelId": "accueil",
-      "title": "Bienvenue chez Zero Limit Agency",
+      "title": "Bienvenue chez Zero Limit",
       "description": "Ravi de te voir ici. Commence par lire les règles, présente-toi dans la discussion et découvre ce que l'agence peut faire pour toi.",
-      "color": "#7A1632",
+      "color": "#0461EA",
       "fields": [
         { "name": "1. Les règles", "value": "Passe par le salon règles avant tout.", "inline": true },
         { "name": "2. La communauté", "value": "Rejoins la discussion et partage tes créations.", "inline": true },
@@ -132,13 +132,13 @@
       "channelId": "regles",
       "title": "Règles du serveur",
       "description": "1. Respect de chacun, aucune forme de harcèlement.\n2. Pas de spam ni de publicité non sollicitée.\n3. Contenus légaux et adaptés à tous.\n4. Les décisions de l'équipe sont à respecter.\n5. Les conditions de Discord s'appliquent.",
-      "color": "#7A1632"
+      "color": "#0461EA"
     },
     {
       "channelId": "offres",
       "title": "Nos services",
       "description": "Création de contenu, gestion de communauté, identité visuelle et accompagnement sur mesure. Demande un devis pour en parler.",
-      "color": "#7A1632"
+      "color": "#0461EA"
     }
   ],
   "onboardingChannelId": "accueil",
