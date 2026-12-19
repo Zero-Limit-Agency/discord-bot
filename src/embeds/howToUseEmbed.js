@@ -21,9 +21,9 @@ const createHowToUseEmbeds = () => [
     [
       'The **STATUS** category shows the current state of the Zero Limit Agency website.',
       '',
-      '- `\u{1F7E2} \u30FBsite-online` means the website is available.',
-      '- `\u{1F7E0} \u30FBsite-maintenance` means the website is temporarily under maintenance.',
-      '- `\u{1F534} \u30FBsite-offline` means the bot cannot currently read the website status or there may be an issue.',
+      '- `\u{1F7E2}\u30FBsite-online` means the website is available.',
+      '- `\u{1F7E0}\u30FBsite-maintenance` means the website is temporarily under maintenance.',
+      '- `\u{1F534}\u30FBsite-offline` means the bot cannot currently read the website status or there may be an issue.',
       '',
       'This channel is updated automatically by the Zero Limit Agency bot.',
     ].join('\n'),

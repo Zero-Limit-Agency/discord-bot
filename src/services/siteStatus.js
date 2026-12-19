@@ -5,9 +5,9 @@ const { findChannelBinding } = require('./guildSetupStore');
 const getStatusChannelId = () => config.statusChannelId || findChannelBinding('statusChannelId');
 
 const STATUS_CHANNEL_NAMES = {
-  online: '\u{1F7E2} \u30FBsite-online',
-  maintenance: '\u{1F7E0} \u30FBsite-maintenance',
-  offline: '\u{1F534} \u30FBsite-offline',
+  online: '\u{1F7E2}\u30FBsite-online',
+  maintenance: '\u{1F7E0}\u30FBsite-maintenance',
+  offline: '\u{1F534}\u30FBsite-offline',
 };
 
 const normalizeStatus = (value) => {
