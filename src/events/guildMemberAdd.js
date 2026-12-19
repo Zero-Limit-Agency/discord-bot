@@ -2,7 +2,7 @@ const { PermissionFlagsBits } = require('discord.js');
 const config = require('../config');
 const createWelcomeEmbed = require('../embeds/welcomeEmbed');
 const logger = require('../utils/logger');
-const { getGuildBinding } = require('../services/guildSetupStore');
+const { getGuildBinding, readGuildSetup } = require('../services/guildSetupStore');
 const { requestCounterRefresh } = require('../services/counterService');
 
 module.exports = {
@@ -40,7 +40,7 @@ module.exports = {
     try {
       await channel.send({
         content: `${member}`,
-        embeds: [createWelcomeEmbed(member)],
+        embeds: [createWelcomeEmbed(member, readGuildSetup(member.guild.id))],
       });
       logger.info('Welcome message sent', { userId: member.id, channelId: channel.id });
     } catch (error) {

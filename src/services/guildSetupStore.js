@@ -119,6 +119,9 @@ const saveGuildSetup = ({
   }
 
   const created = splitRuntimeRefs(runtimeRefs);
+  // The rules channel feeds the welcome embed even without a Community server.
+  const rulesChannelRef = template?.settings?.rulesChannelId;
+  const allBindings = rulesChannelRef ? { rulesChannelId: rulesChannelRef, ...(bindings || {}) } : bindings;
   const record = {
     guildId,
     templateSlug: templateSlug || null,
@@ -126,7 +129,7 @@ const saveGuildSetup = ({
     createdBy: createdBy || null,
     createdAt: new Date().toISOString(),
     created,
-    bindings: resolveBindings(bindings, created),
+    bindings: resolveBindings(allBindings, created),
     features: collectSetupFeatures(template, created),
     ticketCounter: 0,
   };
