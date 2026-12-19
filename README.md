@@ -24,7 +24,8 @@ Only `DISCORD_TOKEN` is required to boot. Every other variable is optional: the 
 | --- | --- |
 | `DISCORD_TOKEN` | Bot token (required). |
 | `CLIENT_ID`, `GUILD_ID` | Needed by `npm run register-commands`. `GUILD_ID` is your own (home) server: the `.env` channels, staff roles, site status and socials only apply there. |
-| `BOT_OWNER_IDS` | Comma-separated user IDs allowed to build and modify servers. Empty: anyone with Manage Server and staff access. Set it before inviting the bot to client servers. |
+| `BOT_OWNER_IDS` | Comma-separated user IDs that own the bot: every command is reserved to them, on every server (a client who becomes owner of the server cannot use them). Members' ticket and role buttons keep working. Empty: any server admin can use the commands. Set it before inviting the bot to client servers. |
+| `LIVE_FEATURES` | Default of `/server setup fonctions:`. `false` (default): structure only, the server works without the bot. `true`: tickets, role menus, temporary voice, counters and site status, which need the bot online. |
 | `DISCORD_TEMPLATE_EXECUTION_ENABLED` | `true` to allow `/server setup`, `/server modifier` and `/template-create` to modify a server. Default `false`. |
 | `DATA_DIR` | Folder for runtime state (guild setups, social watcher, build jobs). Default `.data`. Use a persistent volume in the cloud. |
 | `NODE_ENV` | `production` stops writing debug files under `debug/`. |
@@ -85,6 +86,9 @@ Stored in `templates/discord/`:
 - `communaute-esport`: big esport/community server: live statistics, site status, one pole per game, numbered Duo/Trio/Squad voice rooms, "create your channel" hub, tickets, role menu, stage for events, VIP, recruitment and staff areas (waiting room, offices, interviews).
 
 AI drafts from `/build` are saved in `templates/drafts/`. After the AI answers, a feature planner wires what a long-term server needs when the structure calls for it: welcome, rules and logs bindings, staff roles, a private `#logs` channel, a ticket panel, a "create a voice channel" hub and a role menu for notification/game roles. The `/build` report lists what it wired.
+
+### Structure only (default)
+`/server setup fonctions:False` (or `LIVE_FEATURES=false`) delivers a server that works without the bot: roles, categories, channels, permissions and welcome/rules messages. Counters, the site status channel and "create a voice channel" hubs are left out; ticket and role channels are kept without the bot's panel, ready for another bot (DraftBot...). The bot posts nothing afterwards (no welcome), `/server modifier` keeps the server structure only, and the bot can be removed once the server is handed over. With `fonctions:True`, the bot's tickets, role menus, temporary voice and counters are set up and the bot must stay online.
 
 ### Modifying a built server
 `/server modifier` compares the target with what exists (through the IDs saved at setup) and applies only the differences:

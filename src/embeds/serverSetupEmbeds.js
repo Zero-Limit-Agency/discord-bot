@@ -182,7 +182,9 @@ const createServerPreviewEmbed = ({ planResult, summary, warnings = [], resetPla
       planResult.template.description || null,
       '',
       [plural(summary.roles, 'rôle'), plural(summary.categories, 'catégorie'), plural(summary.channels, 'salon'), plural(summary.embeds, 'message')].join(' · '),
-      describeFeatures(summary),
+      planResult.template.liveFeatures === false
+        ? '🧱 Structure seule : le serveur fonctionnera sans le bot (pas de tickets, menus de rôles, vocaux temporaires ni compteurs du bot).'
+        : describeFeatures(summary),
       describeLook(planResult.template),
     ].filter((line) => line !== null).join('\n'), DESCRIPTION_LIMIT));
 

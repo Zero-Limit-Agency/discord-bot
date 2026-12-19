@@ -896,6 +896,71 @@ const main = async () => {
     deleteGuildProfile(guildId);
   });
 
+  await check('structure only: no feature needs the bot, and modifications keep it that way', async () => {
+    const { guild, calls } = createFakeGuild({ community: true });
+    guild.id = '323456789012345678';
+    const prepared = await prepareServerSetup({ guild, templateSlug: 'communaute-esport', liveFeatures: false });
+    assert(prepared.ok && prepared.liveFeatures === false, `${prepared.stage}: ${(prepared.errors || []).join(' | ')}`);
+    const summary = prepared.summary;
+    assert(!summary.counters && !summary.tempVoiceHubs && !summary.ticketPanels && !summary.rolePanels, JSON.stringify(summary));
+    assert(JSON.stringify(createServerPreviewEmbed(prepared).toJSON()).includes('Structure seule'), 'preview does not say structure only');
+    const channels = prepared.planResult.template.channels;
+    assert(!channels.some((channel) => channel.counter || channel.tempVoice || channel.ticketPanel || channel.rolePanel), 'a feature is still declared');
+    assert(!prepared.planResult.template.bindings?.statusChannelId, 'status channel still bound');
+
+    const result = await runServerSetup({ guild, prepared, userId: '42' });
+    assert(result.ok, (result.errors || []).join(' | '));
+    clearGuildSetupCache();
+    const record = readGuildSetup(guild.id);
+    assert(record.liveFeatures === false, 'structure only not stored');
+    assert(Object.values(record.features).every((list) => !list.length), JSON.stringify(record.features));
+    const sentPanels = [...guild.channels.cache.values()].flatMap((channel) => channel.sent || []).filter((message) => message.components?.length);
+    assert(!sentPanels.length && !calls.some((call) => call.op === 'rename'), 'the bot posted panels or renamed counters');
+
+    // /server modifier keeps the server structure only.
+    const update = await prepareServerUpdate({ guild });
+    assert(update.ok && !update.update.hasChanges, `modification diff: ${JSON.stringify(update.update?.create || update.errors)}`);
+
+    // No welcome message from the bot on a delivered server.
+    const welcomeChannel = guild.channels.cache.get(record.bindings.welcomeChannelId);
+    if (welcomeChannel) {
+      await require('../src/events/guildMemberAdd').execute({ id: '9', guild, user: { username: 'x' }, toString: () => '<@9>' });
+      assert(!welcomeChannel.sent.some((message) => String(message.content).includes('<@9>')), 'welcome sent on a structure-only server');
+    }
+  });
+
+  await check('commands are reserved to BOT_OWNER_IDS; member buttons stay open', async () => {
+    const interactionCreate = require('../src/events/interactionCreate');
+    const ran = [];
+    const command = { execute: async (interaction) => { ran.push(interaction.user.id); } };
+    const make = (userId) => {
+      const replies = [];
+      return {
+        replies,
+        commandName: 'config',
+        guildId: '1',
+        user: { id: userId },
+        client: { commands: new Map([['config', command]]) },
+        isAutocomplete: () => false,
+        isMessageComponent: () => false,
+        isChatInputCommand: () => true,
+        reply: async (payload) => { replies.push(payload); },
+      };
+    };
+
+    config.botOwnerIds.push('111111111111111111');
+    try {
+      const stranger = make('222222222222222222');
+      await interactionCreate.execute(stranger);
+      assert(!ran.length && stranger.replies[0]?.content.includes('réservées'), 'a stranger ran a command');
+      await interactionCreate.execute(make('111111111111111111'));
+      assert(ran.join() === '111111111111111111', 'the owner could not run a command');
+      assert(findComponentHandler({ customId: 'ticket:open', isButton: () => true, isStringSelectMenu: () => false }), 'ticket button blocked');
+    } finally {
+      config.botOwnerIds.length = 0;
+    }
+  });
+
   await check('components route only the bot panels', async () => {
     const button = (customId) => ({ customId, isButton: () => true, isStringSelectMenu: () => false });
     const menu = (customId) => ({ customId, isButton: () => false, isStringSelectMenu: () => true });

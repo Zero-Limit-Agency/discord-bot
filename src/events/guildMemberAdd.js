@@ -12,6 +12,11 @@ module.exports = {
   async execute(member) {
     requestCounterRefresh(member.guild);
 
+    // A server delivered as structure only gets no message from the bot.
+    if (readGuildSetup(member.guild.id)?.liveFeatures === false) {
+      return;
+    }
+
     if (readGuildProfile(member.guild.id)?.welcome?.enabled === false) {
       logger.info('Welcome message disabled for this server', { guildId: member.guild.id });
       return;

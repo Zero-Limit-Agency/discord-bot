@@ -436,7 +436,11 @@ const validateTemplate = (template) => {
 
 const prepareTemplate = (parsed, metadata = {}) => {
   const normalizedSlug = String(metadata.slug || '').trim().toLowerCase() || 'inline-template';
-  const normalized = normalizeTemplate(parsed, { style: metadata.style, theme: metadata.theme });
+  const normalized = normalizeTemplate(parsed, {
+    style: metadata.style,
+    theme: metadata.theme,
+    liveFeatures: metadata.liveFeatures,
+  });
 
   if (!normalized.ok) {
     return {
@@ -531,6 +535,7 @@ const loadTemplate = (slug, options = {}) => {
       path: templatePath,
       style: options.style,
       theme: options.theme,
+      liveFeatures: options.liveFeatures,
     });
   } catch (error) {
     logger.error('Failed to load Discord template', {

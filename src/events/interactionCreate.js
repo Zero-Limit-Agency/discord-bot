@@ -4,6 +4,8 @@ const { MessageFlags } = require('discord.js');
 const logger = require('../utils/logger');
 const { findComponentHandler } = require('../components');
 const { isHomeGuild } = require('../utils/homeGuild');
+const config = require('../config');
+const { isBotOwner } = require('../utils/permissions');
 
 const globalCrashDebugDirectoryPath = path.join(process.cwd(), 'debug', 'global-command-crashes');
 
@@ -63,6 +65,11 @@ module.exports = {
         return;
       }
 
+      if (config.botOwnerIds.length && !isBotOwner(interaction.user?.id)) {
+        await interaction.respond([]).catch(() => null);
+        return;
+      }
+
       try {
         await autocompleteCommand.autocomplete(interaction);
       } catch (error) {
@@ -99,6 +106,22 @@ module.exports = {
 
     if (!command) {
       logger.warn('Received unknown command interaction', { command: interaction.commandName });
+      return;
+    }
+
+    // With BOT_OWNER_IDS, every command belongs to the bot owners only, on
+    // every server (even the owner of a client server after the transfer).
+    // Member buttons and menus (tickets, roles) are components, not commands.
+    if (config.botOwnerIds.length && !isBotOwner(interaction.user?.id)) {
+      await interaction.reply({
+        content: 'Les commandes de ce bot sont réservées à son propriétaire.',
+        flags: MessageFlags.Ephemeral,
+      }).catch(() => null);
+      logger.warn('Command refused: not a bot owner', {
+        command: interaction.commandName,
+        guildId: interaction.guildId,
+        userId: interaction.user?.id,
+      });
       return;
     }
 

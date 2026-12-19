@@ -319,6 +319,10 @@ const applyTemplateLayout = (template, options = {}) => {
   let result = expandPoles({ ...template }, warnings);
   result = { ...result, style: styleName };
 
+  if (options.liveFeatures === false) {
+    result.liveFeatures = false;
+  }
+
   if (Array.isArray(result.categories)) {
     result.categories = result.categories.map((category) => {
       if (!isPlainObject(category)) {
@@ -343,7 +347,36 @@ const applyTemplateLayout = (template, options = {}) => {
     return { template: result, warnings };
   }
 
-  const channels = expandSeries(result.channels, warnings);
+  let channels = expandSeries(result.channels, warnings);
+
+  // Structure only: the server must work once the bot is gone. Counters,
+  // the site status channel and "create a voice channel" hubs need the bot,
+  // so they are left out; ticket and role channels stay, without the bot's
+  // panel (another bot such as DraftBot can be set up in them).
+  if (options.liveFeatures === false || template.liveFeatures === false) {
+    result.liveFeatures = false;
+    const before = channels.length;
+    channels = channels
+      .filter((channel) => !isPlainObject(channel)
+        || (!['counter', 'status'].includes(cleanString(channel.type).toLowerCase()) && !channel.tempVoice))
+      .map((channel) => {
+        if (!isPlainObject(channel)) {
+          return channel;
+        }
+
+        const { ticketPanel: _ticket, rolePanel: _roles, tempVoice: _voice, counter: _counter, ...rest } = channel;
+        return rest;
+      });
+
+    if (before !== channels.length) {
+      warnings.push(`Structure only: ${before - channels.length} channel(s) that need the bot (counters, status, voice hubs) were left out.`);
+    }
+
+    if (isPlainObject(result.bindings) && result.bindings.statusChannelId) {
+      const { statusChannelId: _status, ...bindings } = result.bindings;
+      result.bindings = bindings;
+    }
+  }
 
   // Positions inside each category, used by the tree style.
   const siblingsByCategory = new Map();

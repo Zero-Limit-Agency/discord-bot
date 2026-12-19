@@ -13,6 +13,10 @@ module.exports = {
       guilds: client.guilds.cache.size,
     });
 
+    if (!require('../config').botOwnerIds.length) {
+      logger.warn('BOT_OWNER_IDS is empty: any server admin can use the bot commands. Add your Discord user ID to reserve them.');
+    }
+
     await startSiteStatusMonitor(client).catch((error) => {
       logger.error('Failed to start site status monitor', { error: error.message });
     });

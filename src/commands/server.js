@@ -87,7 +87,8 @@ const handlePreview = async (interaction) => {
   const templateSlug = interaction.options.getString('template', true);
   const style = interaction.options.getString('style');
   const theme = interaction.options.getString('couleur');
-  const prepared = await prepareServerSetup({ guild: interaction.guild, templateSlug, style, theme });
+  const liveFeatures = readLiveFeatures(interaction);
+  const prepared = await prepareServerSetup({ guild: interaction.guild, templateSlug, style, theme, liveFeatures });
 
   if (!prepared.ok && !prepared.planResult) {
     await replyPreparationFailure(interaction, prepared);
@@ -145,6 +146,7 @@ const handleSetup = async (interaction) => {
     templateSlug,
     style,
     theme,
+    liveFeatures: readLiveFeatures(interaction),
     reset,
     keepChannelIds: [interaction.channelId],
   });
@@ -388,6 +390,18 @@ const themeOption = (option) => option
   .setRequired(false)
   .addChoices(...listColorThemes().map((theme) => ({ name: theme.label, value: theme.value })));
 
+const featuresOption = (option) => option
+  .setName('fonctions')
+  .setDescription('Tickets, rôles, vocaux temporaires, compteurs : le bot doit rester en ligne (non = structure seule).')
+  .setRequired(false);
+
+// Off by default (LIVE_FEATURES=true in the .env to change it): the server
+// is delivered as a structure that works without the bot.
+const readLiveFeatures = (interaction) => {
+  const value = interaction.options.getBoolean('fonctions');
+  return value === null ? config.liveFeaturesByDefault : value;
+};
+
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('server')
@@ -401,13 +415,15 @@ module.exports = {
       .setDescription('Prévisualiser un modèle et vérifier qu\'il peut être appliqué ici.')
       .addStringOption(templateOption)
       .addStringOption(styleOption)
-      .addStringOption(themeOption))
+      .addStringOption(themeOption)
+      .addBooleanOption(featuresOption))
     .addSubcommand((subcommand) => subcommand
       .setName('setup')
       .setDescription('Créer rôles, catégories, salons, messages et réglages à partir d\'un modèle.')
       .addStringOption(templateOption)
       .addStringOption(styleOption)
       .addStringOption(themeOption)
+      .addBooleanOption(featuresOption)
       .addBooleanOption((option) => option
         .setName('reset')
         .setDescription('Supprimer d\'abord les salons par défaut (serveur neuf uniquement).')

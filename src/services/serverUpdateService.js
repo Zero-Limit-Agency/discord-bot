@@ -61,10 +61,10 @@ const getSteps = (planResult) => (planResult?.plan?.phases || []).flatMap((phase
  * Builds the execution plan of the target template (file, or a template
  * object such as an AI edit). Nothing touches Discord.
  */
-const buildTargetPlan = ({ templateSlug = null, template = null, style = null, theme = null }) => {
+const buildTargetPlan = ({ templateSlug = null, template = null, style = null, theme = null, liveFeatures = true }) => {
   const loaded = template
-    ? prepareTemplate(template, { slug: templateSlug || 'modification', source: 'memory', style, theme })
-    : loadTemplate(templateSlug, { style, theme });
+    ? prepareTemplate(template, { slug: templateSlug || 'modification', source: 'memory', style, theme, liveFeatures })
+    : loadTemplate(templateSlug, { style, theme, liveFeatures });
 
   if (!loaded.ok) {
     return { ok: false, stage: 'template', errors: loaded.errors || [loaded.message], warnings: loaded.warnings || [] };
@@ -457,9 +457,12 @@ const applyServerUpdate = async ({
 
   if (record) {
     seedGuildProfileFromTemplate(guild.id, template, userId, { overwriteColor: themeChanged });
-    const panels = await syncFeaturePanels(guild, record.features).catch((error) => ({ warnings: [error.message] }));
-    warnings.push(...(panels.warnings || []));
-    await refreshGuildCounters(guild).catch((error) => warnings.push(`Compteurs : ${error.message}`));
+
+    if (record.liveFeatures !== false) {
+      const panels = await syncFeaturePanels(guild, record.features).catch((error) => ({ warnings: [error.message] }));
+      warnings.push(...(panels.warnings || []));
+      await refreshGuildCounters(guild).catch((error) => warnings.push(`Compteurs : ${error.message}`));
+    }
   } else {
     errors.push('Le registre du serveur n\'a pas pu être mis à jour.');
   }
@@ -536,6 +539,8 @@ const prepareServerUpdate = async ({
     template,
     style: style || setup.style || null,
     theme: theme || setup.theme || null,
+    // A server delivered as structure only stays structure only.
+    liveFeatures: setup.liveFeatures !== false,
   });
 
   if (!target.ok) {

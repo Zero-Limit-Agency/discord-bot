@@ -135,6 +135,9 @@ const saveGuildSetup = ({
     templateName: templateName || null,
     style: template?.style || null,
     theme: template?.theme || null,
+    language: template?.language || null,
+    // false: structure only, the server works without the bot after delivery.
+    liveFeatures: template?.liveFeatures !== false,
     createdBy: createdBy || null,
     createdAt: new Date().toISOString(),
     created,

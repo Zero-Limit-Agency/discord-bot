@@ -1,4 +1,4 @@
-const { SlashCommandBuilder } = require('discord.js');
+const { PermissionFlagsBits, SlashCommandBuilder } = require('discord.js');
 
 const formatUptime = (uptimeMs) => {
   const totalSeconds = Math.floor(uptimeMs / 1000);
@@ -13,7 +13,9 @@ const formatUptime = (uptimeMs) => {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('status')
-    .setDescription('Voir si le bot est en ligne et sa latence.'),
+    .setDescription('Voir si le bot est en ligne et sa latence.')
+    // Hidden from members: only admins see it (and only owners can run it).
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   async execute(interaction) {
     const ping = Math.max(0, Math.round(interaction.client.ws.ping));
     const uptime = formatUptime(process.uptime() * 1000);

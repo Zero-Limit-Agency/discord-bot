@@ -88,8 +88,9 @@ const prepareServerSetup = async ({
   keepChannelIds = [],
   style = null,
   theme = null,
+  liveFeatures = true,
 }) => {
-  const dryRunResult = await executeDryRun(templateSlug, undefined, { style, theme });
+  const dryRunResult = await executeDryRun(templateSlug, undefined, { style, theme, liveFeatures });
 
   if (!dryRunResult.ok) {
     return {
@@ -157,6 +158,7 @@ const prepareServerSetup = async ({
     ok: true,
     planResult: dryRunResult,
     theme: theme || null,
+    liveFeatures: liveFeatures !== false,
     resetPlan,
     summary: summarizePlan(dryRunResult),
     warnings: [
@@ -239,7 +241,8 @@ const runServerSetup = async ({
 
   const featureWarnings = [];
 
-  if (setupSave?.ok) {
+  // Structure only: nothing to post or refresh, the bot can leave afterwards.
+  if (setupSave?.ok && setupSave.record.liveFeatures !== false) {
     const panels = await publishFeaturePanels(guild, setupSave.record.features).catch((error) => ({
       posted: 0,
       warnings: [`Panels could not be posted: ${error.message}`],

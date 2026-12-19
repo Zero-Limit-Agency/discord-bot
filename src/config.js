@@ -136,6 +136,9 @@ const config = {
     .split(',')
     .map((userId) => userId.trim())
     .filter((userId) => /^[0-9]{5,25}$/.test(userId)),
+  // /server setup default: structure only (false) or with the bot's live
+  // features (tickets, role menus, temporary voice, counters, status).
+  liveFeaturesByDefault: String(process.env.LIVE_FEATURES || 'false').trim().toLowerCase() === 'true',
   statusCheckIntervalMs: Number.parseInt(process.env.STATUS_CHECK_INTERVAL_MS || '60000', 10),
   socialCheckIntervalMs: Number.parseInt(process.env.SOCIAL_CHECK_INTERVAL_MS || '300000', 10),
   socialFeeds: parseSocialFeeds(),
