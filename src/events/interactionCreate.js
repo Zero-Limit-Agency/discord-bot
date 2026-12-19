@@ -126,7 +126,7 @@ module.exports = {
     }
 
     // Commands are registered for servers only; this guards older registrations.
-    if (!interaction.inGuild()) {
+    if (!interaction.guildId) {
       await interaction.reply({
         content: 'Les commandes de ce bot s\'utilisent uniquement sur un serveur.',
         flags: MessageFlags.Ephemeral,
