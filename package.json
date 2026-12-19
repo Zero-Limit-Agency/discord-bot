@@ -7,6 +7,7 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "register-commands": "node src/registerCommands.js",
+    "live-setup": "node scripts/liveSetup.js",
     "verify-template-fixtures": "node scripts/verifyTemplateFixtures.js",
     "verify-template-execution": "node scripts/verifyTemplateExecution.js",
     "verify-build-briefs": "node scripts/verifyBuildBriefs.js",
@@ -14,7 +15,7 @@
     "verify-build-resilience": "node scripts/verifyBuildResilience.js",
     "verify-build-embed-budget": "node scripts/verifyBuildEmbedBudget.js",
     "verify-build-quality": "node scripts/verifyBuildQuality.js",
-    "verify-safe": "node --check src/index.js && node --check src/commands/build.js && node --check src/commands/templateCreate.js && node --check src/commands/server.js && node --check src/services/serverSetupService.js && node --check src/services/buildAgents/buildAgentPipeline.js && node --check src/services/discordPayloadBuilder.js && node --check src/services/discordTemplateRunner.js && npm run verify-build-resilience && npm run verify-build-embed-budget && npm run verify-build-quality && npm run verify-build-briefs && npm run verify-template-fixtures && npm run verify-template-execution && npm run verify-server-builder && npm run verify-server-features",
+    "verify-safe": "node --check src/index.js && node --check src/commands/build.js && node --check src/commands/templateCreate.js && node --check src/commands/server.js && node --check src/services/serverSetupService.js && node --check src/services/buildAgents/buildAgentPipeline.js && node --check src/services/discordPayloadBuilder.js && node --check src/services/discordTemplateRunner.js && node --check scripts/liveSetup.js && npm run verify-build-resilience && npm run verify-build-embed-budget && npm run verify-build-quality && npm run verify-build-briefs && npm run verify-template-fixtures && npm run verify-template-execution && npm run verify-server-builder && npm run verify-server-features",
     "verify-server-builder": "node scripts/verifyServerBuilder.js",
     "verify-server-features": "node scripts/verifyServerFeatures.js"
   },
