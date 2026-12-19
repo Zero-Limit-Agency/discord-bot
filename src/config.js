@@ -141,6 +141,7 @@ const config = {
   liveFeaturesByDefault: String(process.env.LIVE_FEATURES || 'false').trim().toLowerCase() === 'true',
   statusCheckIntervalMs: Number.parseInt(process.env.STATUS_CHECK_INTERVAL_MS || '60000', 10),
   socialCheckIntervalMs: Number.parseInt(process.env.SOCIAL_CHECK_INTERVAL_MS || '300000', 10),
+  youtubeCheckIntervalMs: Number.parseInt(process.env.YOUTUBE_CHECK_INTERVAL_MS || '300000', 10) || 300000,
   socialFeeds: parseSocialFeeds(),
   dataDir: process.env.DATA_DIR && process.env.DATA_DIR.trim()
     ? path.resolve(process.env.DATA_DIR.trim())

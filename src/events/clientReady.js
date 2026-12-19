@@ -3,6 +3,7 @@ const { startSiteStatusMonitor } = require('../services/siteStatus');
 const { startSocialWatcher } = require('../services/socialWatcher');
 const { startCounterService } = require('../services/counterService');
 const { sweepTemporaryChannels } = require('../services/tempVoiceService');
+const { startYoutubeWatcher } = require('../services/youtubeWatcher');
 
 module.exports = {
   name: 'clientReady',
@@ -24,6 +25,12 @@ module.exports = {
     await startSocialWatcher(client).catch((error) => {
       logger.error('Failed to start social watcher', { error: error.message });
     });
+
+    try {
+      startYoutubeWatcher(client);
+    } catch (error) {
+      logger.error('Failed to start YouTube watcher', { error: error.message });
+    }
 
     try {
       startCounterService(client);

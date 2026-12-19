@@ -70,6 +70,8 @@ module.exports = {
     'planner.rolesChannel': 'rôles',
     'planner.logsChannel': 'logs',
     'planner.logsTopic': 'Journal du bot : tickets ouverts et fermés, avec leur transcription.',
+    'youtube.newVideo': '🎬 **{channel}** a publié une nouvelle vidéo !',
+    'youtube.newShort': '📱 **{channel}** a publié un nouveau Short !',
   },
   en: {
     'welcome.title': 'Welcome to {server}!',
@@ -132,6 +134,8 @@ module.exports = {
     'planner.rolesChannel': 'roles',
     'planner.logsChannel': 'logs',
     'planner.logsTopic': 'Bot log: opened and closed tickets, with their transcript.',
+    'youtube.newVideo': '🎬 **{channel}** just posted a new video!',
+    'youtube.newShort': '📱 **{channel}** just posted a new Short!',
   },
   it: {
     'welcome.title': 'Benvenuto su {server}!',
@@ -194,6 +198,8 @@ module.exports = {
     'planner.rolesChannel': 'ruoli',
     'planner.logsChannel': 'log',
     'planner.logsTopic': 'Registro del bot: ticket aperti e chiusi, con la loro trascrizione.',
+    'youtube.newVideo': '🎬 **{channel}** ha pubblicato un nuovo video!',
+    'youtube.newShort': '📱 **{channel}** ha pubblicato un nuovo Short!',
   },
   es: {
     'welcome.title': '¡Bienvenido a {server}!',
@@ -256,6 +262,8 @@ module.exports = {
     'planner.rolesChannel': 'roles',
     'planner.logsChannel': 'registros',
     'planner.logsTopic': 'Registro del bot: tickets abiertos y cerrados, con su transcripción.',
+    'youtube.newVideo': '🎬 ¡**{channel}** ha publicado un nuevo vídeo!',
+    'youtube.newShort': '📱 ¡**{channel}** ha publicado un nuevo Short!',
   },
   sv: {
     'welcome.title': 'Välkommen till {server}!',
@@ -318,6 +326,8 @@ module.exports = {
     'planner.rolesChannel': 'roller',
     'planner.logsChannel': 'loggar',
     'planner.logsTopic': 'Botens logg: öppnade och stängda tickets, med utskrift.',
+    'youtube.newVideo': '🎬 **{channel}** har lagt upp en ny video!',
+    'youtube.newShort': '📱 **{channel}** har lagt upp en ny Short!',
   },
   pl: {
     'welcome.title': 'Witaj na {server}!',
@@ -380,6 +390,8 @@ module.exports = {
     'planner.rolesChannel': 'role',
     'planner.logsChannel': 'logi',
     'planner.logsTopic': 'Dziennik bota: otwarte i zamknięte zgłoszenia wraz z zapisem.',
+    'youtube.newVideo': '🎬 **{channel}** opublikował nowy film!',
+    'youtube.newShort': '📱 **{channel}** opublikował nowego Shorta!',
   },
   de: {
     'welcome.title': 'Willkommen auf {server}!',
@@ -442,6 +454,8 @@ module.exports = {
     'planner.rolesChannel': 'rollen',
     'planner.logsChannel': 'logs',
     'planner.logsTopic': 'Bot-Protokoll: geöffnete und geschlossene Tickets mit ihrem Verlauf.',
+    'youtube.newVideo': '🎬 **{channel}** hat ein neues Video veröffentlicht!',
+    'youtube.newShort': '📱 **{channel}** hat einen neuen Short veröffentlicht!',
   },
   nl: {
     'welcome.title': 'Welkom op {server}!',
@@ -504,6 +518,8 @@ module.exports = {
     'planner.rolesChannel': 'rollen',
     'planner.logsChannel': 'logs',
     'planner.logsTopic': 'Botlogboek: geopende en gesloten tickets, met hun transcript.',
+    'youtube.newVideo': '🎬 **{channel}** heeft een nieuwe video geplaatst!',
+    'youtube.newShort': '📱 **{channel}** heeft een nieuwe Short geplaatst!',
   },
   ru: {
     'welcome.title': 'Добро пожаловать на {server}!',
@@ -566,5 +582,7 @@ module.exports = {
     'planner.rolesChannel': 'роли',
     'planner.logsChannel': 'логи',
     'planner.logsTopic': 'Журнал бота: открытые и закрытые тикеты с их записью.',
+    'youtube.newVideo': '🎬 **{channel}** выложил новое видео!',
+    'youtube.newShort': '📱 **{channel}** выложил новый Short!',
   },
 };

@@ -34,6 +34,7 @@ Only `DISCORD_TOKEN` is required to boot. Every other variable is optional: the 
 | `WELCOME_BANNER_URL`, `WELCOME_LOGO_URL` | Images for the welcome embed. |
 | `STATUS_CHANNEL_ID`, `SITE_STATUS_URL`, `STATUS_CHECK_INTERVAL_MS` | Site status monitor (renames a channel). The channel falls back to the server builder binding. |
 | `SOCIALS_CHANNEL_ID`, `SOCIAL_FEEDS_JSON`, `SOCIAL_CHECK_INTERVAL_MS` | Social feed auto-post (RSS/Atom). The channel falls back to the server builder binding. |
+| `YOUTUBE_CHECK_INTERVAL_MS` | How often `/youtube` channels are checked. Default `300000` (5 minutes), minimum 1 minute. |
 | `RULES_BANNER_URL` | Banner on top of `/rules-post`. |
 | `AI_PROVIDER` | `lmstudio` (default, local) or `claude` (Anthropic API) for `/build` and `/server modifier demande:`. `AI_FALLBACK_PROVIDER` optionally names the other one, used when the main one is unreachable, misconfigured or times out. |
 | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `CLAUDE_EFFORT`, `CLAUDE_MAX_TOKENS`, `CLAUDE_TIMEOUT_MS` | Claude provider. Defaults: `claude-opus-5-5`, effort `high`. Every call is billed to the API account. |
@@ -51,6 +52,7 @@ Environment variables always take priority over what the server builder saved.
 | `/server status` | Staff | Show what was built on this server and which bot features are bound to it. |
 | `/config voir / couleur / nom / pied / logo / bienvenue / site / langue / reinitialiser` | Manage Server | This server's own name, color, footer, logo, welcome message, watched site and language. Panels already posted are updated. |
 | `/build prompt: [file]` | Staff | Generate a draft template with AI from a request ("fais un Discord pour…"). Drafts appear in `/server templates`. |
+| `/youtube ajouter / retirer / liste / tester` | Manage Server | Post this server's chosen YouTube channels' new videos and Shorts in a channel, with an optional role ping. |
 | `/announce` | Staff | Post an announcement in this server's colors. |
 | `/rules-post`, `/how-to-use-post`, `/links-post` | Staff, home server only | Zero Limit's own posts. |
 | `/status` | Everyone | Bot status. |
@@ -215,6 +217,14 @@ The bot needs **Move Members** for temporary voice channels (Administrator cover
    - Minimal alternative: `Manage Roles`, `Manage Channels`, `Manage Server`, `View Channels`, `Send Messages`, `Embed Links`, `Read Message History`, plus every permission your templates grant.
 4. Open the generated URL and invite the bot.
 5. In the server, move the bot's role to the top of the role list.
+
+## YouTube Notifications
+- `/youtube ajouter chaine:@pseudo salon:#annonces [mention:@rôle]` follows a YouTube channel on this server. `chaine` accepts an `@handle`, a channel link or a `UC…` channel ID.
+- New videos and Shorts are posted in the chosen channel, in the server's language (`/config langue`) and colors. Videos already online when the channel is added are never posted.
+- Free: it reads YouTube's public RSS feed, no API key. Each server has its own list (25 channels max).
+- The bot must be online: channels are checked every 5 minutes (`YOUTUBE_CHECK_INTERVAL_MS`). Videos published while the bot was offline are posted when it comes back (3 at most per channel per check).
+- `/youtube tester` shows privately what the latest video's announcement looks like, without pinging anyone.
+- X and TikTok have no free API: use DraftBot, Pingcord or a similar bot for them.
 
 ## Social Auto-Post
 - `SOCIAL_FEEDS_JSON` is a JSON array of RSS/Atom feeds:

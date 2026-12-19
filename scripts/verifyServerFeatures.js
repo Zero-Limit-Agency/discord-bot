@@ -961,6 +961,67 @@ const main = async () => {
     }
   });
 
+  await check('YouTube: channels resolve, new videos are announced once, Shorts are labelled', async () => {
+    const { fetchYoutubeVideos, resolveYoutubeChannelId } = require('../src/services/youtubeFeed');
+    const { listGuildSubscriptions, saveSubscription, removeSubscription } = require('../src/services/youtubeStore');
+    const { runYoutubeCheck } = require('../src/services/youtubeWatcher');
+    const channelId = 'UCBR8-60-B28hp2BmDPdntcQ';
+    const entry = (id, title, date, short = false) => `<entry><id>yt:video:${id}</id><yt:videoId>${id}</yt:videoId><title>${title}</title>`
+      + `<link rel="alternate" href="https://www.youtube.com/${short ? 'shorts/' : 'watch?v='}${id}"/><published>${date}</published>`
+      + `<media:group><media:thumbnail url="https://i1.ytimg.com/vi/${id}/hqdefault.jpg" width="480" height="360"/></media:group></entry>`;
+    const feedXml = (entries) => `<?xml version="1.0" encoding="UTF-8"?><feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom"><title>Nova TV</title>${entries.join('')}</feed>`;
+    const respond = (body) => async () => ({ ok: true, status: 200, text: async () => body });
+
+    assert(await resolveYoutubeChannelId(channelId) === channelId, 'channel id not accepted');
+    assert(await resolveYoutubeChannelId(`https://www.youtube.com/channel/${channelId}`) === channelId, 'channel link not read');
+    const handle = await resolveYoutubeChannelId('@nova', { fetcher: respond(`<link rel="canonical" href="https://www.youtube.com/channel/${channelId}">`) });
+    assert(handle === channelId, `handle resolved to ${handle}`);
+    assert(await resolveYoutubeChannelId('pas une chaîne') === null, 'random text resolved');
+
+    const old = [entry('old1', 'Ancienne', '2020-01-01T00:00:00Z')];
+    const parsed = await fetchYoutubeVideos(channelId, { fetcher: respond(feedXml(old)) });
+    assert(parsed.name === 'Nova TV' && parsed.videos[0].id === 'old1' && parsed.videos[0].thumbnail.includes('old1'), JSON.stringify(parsed));
+
+    const { guild } = createFakeGuild();
+    guild.id = '423456789012345678';
+    const announces = await guild.channels.create({ name: 'videos', type: ChannelType.GuildText });
+    const client = { guilds: { cache: new Map([[guild.id, guild]]) } };
+    saveSubscription(guild.id, {
+      youtubeChannelId: channelId,
+      name: 'Nova TV',
+      discordChannelId: announces.id,
+      mentionRoleId: 'role-videos',
+      addedAt: new Date(Date.now() - 60000).toISOString(),
+      seenVideoIds: ['old1'],
+    });
+
+    const now = new Date().toISOString();
+    let entries = [entry('new1', 'Nouvelle vidéo', now), ...old];
+    const fetchVideos = async (id) => fetchYoutubeVideos(id, { fetcher: async () => ({ ok: true, status: 200, text: async () => feedXml(entries) }) });
+    let result = await runYoutubeCheck(client, { fetchVideos });
+    assert(result.posted === 1 && announces.sent.length === 1, `posted ${result.posted}`);
+    const message = announces.sent[0];
+    assert(message.content.startsWith('<@&role-videos>') && message.content.includes('Nova TV') && message.content.includes('watch?v=new1'), message.content);
+    assert(message.allowedMentions.roles[0] === 'role-videos', 'mention not allowed for the role only');
+    assert(message.embeds[0].toJSON().title === 'Nouvelle vidéo', 'embed title');
+
+    result = await runYoutubeCheck(client, { fetchVideos });
+    assert(result.posted === 0 && announces.sent.length === 1, 'video announced twice');
+
+    // A Short, announced in the server's language.
+    updateGuildProfile(guild.id, (draft) => ({ ...draft, language: 'en' }));
+    entries = [entry('short1', 'Petit short', new Date().toISOString(), true), ...entries];
+    await runYoutubeCheck(client, { fetchVideos });
+    assert(announces.sent[1]?.content.includes(t('en', 'youtube.newShort', { channel: 'Nova TV' })), announces.sent[1]?.content);
+    deleteGuildProfile(guild.id);
+
+    // A feed that fails does not break the check.
+    result = await runYoutubeCheck(client, { fetchVideos: async () => { throw new Error('YouTube answered 500'); } });
+    assert(result.posted === 0, 'failing feed posted something');
+
+    assert(removeSubscription(guild.id, channelId) && !listGuildSubscriptions(guild.id).length, 'subscription not removed');
+  });
+
   await check('components route only the bot panels', async () => {
     const button = (customId) => ({ customId, isButton: () => true, isStringSelectMenu: () => false });
     const menu = (customId) => ({ customId, isButton: () => false, isStringSelectMenu: () => true });
