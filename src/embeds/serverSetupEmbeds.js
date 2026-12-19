@@ -4,6 +4,10 @@ const { summarizeDiagnostics } = require('../utils/templateDiagnostics');
 
 const FIELD_LIMIT = 1024;
 const DESCRIPTION_LIMIT = 4096;
+// Discord rejects embeds over 6000 characters: keep a margin for the rest.
+const STRUCTURE_BUDGET = 3800;
+
+const plural = (count, singular, pluralForm = `${singular}s`) => `${count} ${count > 1 ? pluralForm : singular}`;
 
 const clip = (value, limit = FIELD_LIMIT) => {
   const text = String(value || '').trim() || '—';
@@ -40,7 +44,10 @@ const renderStructure = (planResult) => {
   const channels = steps.filter((step) => step.action === 'create_channel');
   const lines = [];
 
-  const renderChannel = (channel) => `┗ ${channelIcon(channel.payload.type)} ${channel.payload.name}${isPrivate(channel.payload.permissionOverwrites) ? ' 🔒' : ''}`;
+  const renderChannel = (channel) => {
+    const name = String(channel.payload.name).replace(/\{count\}/g, '…');
+    return `┗ ${channelIcon(channel.payload.type)} ${name}${isPrivate(channel.payload.permissionOverwrites) ? ' 🔒' : ''}`;
+  };
 
   channels.filter((channel) => !channel.payload.parent).forEach((channel) => lines.push(renderChannel(channel)));
 
@@ -52,6 +59,44 @@ const renderStructure = (planResult) => {
   });
 
   return lines.join('\n');
+};
+
+/**
+ * Splits the structure into embed fields of at most 1024 characters, cut
+ * between lines, within a total budget. Returns the field values.
+ */
+const splitStructure = (structure, budget = STRUCTURE_BUDGET) => {
+  const lines = structure.split('\n');
+  const chunks = [];
+  let current = '';
+  let used = 0;
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const remaining = lines.length - index;
+    const nextLength = current ? current.length + 1 + line.length : line.length;
+
+    if (used + nextLength > budget) {
+      const more = `… et ${plural(remaining, 'ligne')} de plus`;
+      chunks.push(current && current.length + more.length + 1 <= FIELD_LIMIT ? `${current}\n${more}` : (current || more));
+      return chunks;
+    }
+
+    if (nextLength > FIELD_LIMIT) {
+      chunks.push(current);
+      used += current.length;
+      current = line;
+      continue;
+    }
+
+    current = current ? `${current}\n${line}` : line;
+  }
+
+  if (current) {
+    chunks.push(current);
+  }
+
+  return chunks.length ? chunks : ['—'];
 };
 
 const renderRoles = (planResult) => planResult.plan.phases
@@ -75,24 +120,41 @@ const describeSettings = (planResult) => {
     verificationLevel: 'Vérification',
     explicitContentFilter: 'Filtre de contenu',
     defaultNotifications: 'Notifications',
-    afkTimeout: 'AFK (s)',
+    afkTimeout: 'Délai AFK',
     preferredLocale: 'Langue',
     systemChannelId: 'Salon système',
     rulesChannelId: 'Salon règles',
     publicUpdatesChannelId: 'Salon mises à jour',
     afkChannelId: 'Salon AFK',
   };
+  const values = {
+    verificationLevel: { none: 'Aucune', low: 'Faible', medium: 'Moyenne', high: 'Élevée', very_high: 'Très élevée' },
+    explicitContentFilter: { disabled: 'Désactivé', members_without_roles: 'Membres sans rôle', all_members: 'Tous les membres' },
+    defaultNotifications: { all_messages: 'Tous les messages', only_mentions: 'Mentions seulement' },
+  };
+  const formatValue = (key, value) => {
+    if (key === 'afkTimeout' && Number(value) > 0) {
+      return Number(value) >= 3600 ? `${Number(value) / 3600} h` : `${Math.round(Number(value) / 60)} min`;
+    }
+
+    return values[key]?.[value] || value;
+  };
+  // Channel settings hold template refs: show the channel name instead.
+  const channelNames = new Map(planResult.plan.phases
+    .flatMap((phase) => phase.steps)
+    .filter((step) => step.action === 'create_channel')
+    .map((step) => [step.templateRef, step.payload.name]));
 
   return [
-    ...Object.entries(settings).map(([key, value]) => `${labels[key] || key} : ${value}`),
-    ...Object.entries(channelRefs).map(([key, value]) => `${labels[key] || key} : ${value}`),
+    ...Object.entries(settings).map(([key, value]) => `${labels[key] || key} : ${formatValue(key, value)}`),
+    ...Object.entries(channelRefs).map(([key, value]) => `${labels[key] || key} : ${channelNames.get(value) || value}`),
   ].join('\n');
 };
 
 const describeFeatures = (summary) => {
   const parts = [
-    summary.counters ? `${summary.counters} compteur(s)` : null,
-    summary.tempVoiceHubs ? `${summary.tempVoiceHubs} vocal(aux) temporaire(s)` : null,
+    summary.counters ? plural(summary.counters, 'compteur') : null,
+    summary.tempVoiceHubs ? plural(summary.tempVoiceHubs, 'vocal temporaire', 'vocaux temporaires') : null,
     summary.ticketPanels ? 'tickets' : null,
     summary.rolePanels ? 'menu de rôles' : null,
   ].filter(Boolean);
@@ -108,13 +170,19 @@ const createServerPreviewEmbed = ({ planResult, summary, warnings = [], resetPla
       `**${planResult.template.name}**`,
       planResult.template.description || null,
       '',
-      `${summary.roles} rôles · ${summary.categories} catégories · ${summary.channels} salons · ${summary.embeds} messages`,
+      [plural(summary.roles, 'rôle'), plural(summary.categories, 'catégorie'), plural(summary.channels, 'salon'), plural(summary.embeds, 'message')].join(' · '),
       describeFeatures(summary),
-    ].filter((line) => line !== null).join('\n'), DESCRIPTION_LIMIT))
-    .addFields(
-      { name: 'Structure', value: clip(renderStructure(planResult)), inline: false },
-      { name: 'Rôles', value: clip(renderRoles(planResult) || 'Aucun'), inline: true },
-    );
+    ].filter((line) => line !== null).join('\n'), DESCRIPTION_LIMIT));
+
+  const structureChunks = splitStructure(renderStructure(planResult));
+  embed.addFields(
+    ...structureChunks.map((value, index) => ({
+      name: structureChunks.length > 1 ? `Structure (${index + 1}/${structureChunks.length})` : 'Structure',
+      value: clip(value),
+      inline: false,
+    })),
+    { name: 'Rôles', value: clip(renderRoles(planResult) || 'Aucun'), inline: true },
+  );
 
   const settings = describeSettings(planResult);
 
@@ -254,8 +322,10 @@ const createGuildSetupStatusEmbed = (record) => {
       name: 'Fonctions branchées',
       value: clip([
         `Accueil : ${bindings.welcomeChannelId ? `<#${bindings.welcomeChannelId}>` : '—'}`,
+        `Règles : ${bindings.rulesChannelId ? `<#${bindings.rulesChannelId}>` : '—'}`,
         `Statut du site : ${bindings.statusChannelId ? `<#${bindings.statusChannelId}>` : '—'}`,
         `Réseaux : ${bindings.socialsChannelId ? `<#${bindings.socialsChannelId}>` : '—'}`,
+        `Logs : ${bindings.logsChannelId ? `<#${bindings.logsChannelId}>` : '—'}`,
         `Staff : ${bindings.staffRoleIds?.length ? bindings.staffRoleIds.map((id) => `<@&${id}>`).join(' ') : '—'}`,
         `Compteurs : ${features.counters?.length || 0} · Vocaux temporaires : ${features.tempVoiceHubs?.map((hub) => `<#${hub.channelId}>`).join(' ') || '—'}`,
         `Tickets : ${features.ticketPanels?.map((panel) => `<#${panel.channelId}>`).join(' ') || '—'} · Menu de rôles : ${features.rolePanels?.map((panel) => `<#${panel.channelId}>`).join(' ') || '—'}`,
