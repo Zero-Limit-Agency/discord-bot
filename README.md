@@ -1,6 +1,6 @@
 # Zero Limit Discord Bot
 
-Node.js bot (`discord.js` v14) for Zero Limit: it builds complete Discord servers from templates, welcomes new members, posts announcements, and watches the website status and social feeds.
+Node.js bot (`discord.js` v14) by Zero Limit: it builds complete Discord servers from templates or a plain-language request, modifies them later without starting over, welcomes new members, runs tickets, temporary voice channels and role menus, posts announcements, and watches website status and social feeds. Each server keeps its own name, color, logo, welcome message and site: nothing a client's members see says "Zero Limit" unless you set it.
 
 ## Installation
 1. Install dependencies:
@@ -23,8 +23,9 @@ Only `DISCORD_TOKEN` is required to boot. Every other variable is optional: the 
 | Variable | Purpose |
 | --- | --- |
 | `DISCORD_TOKEN` | Bot token (required). |
-| `CLIENT_ID`, `GUILD_ID` | Needed by `npm run register-commands` (guild-scoped commands). |
-| `DISCORD_TEMPLATE_EXECUTION_ENABLED` | `true` to allow `/server setup` and `/template-create` to modify a server. Default `false`. |
+| `CLIENT_ID`, `GUILD_ID` | Needed by `npm run register-commands`. `GUILD_ID` is your own (home) server: the `.env` channels, staff roles, site status and socials only apply there. |
+| `BOT_OWNER_IDS` | Comma-separated user IDs allowed to build and modify servers. Empty: anyone with Manage Server and staff access. Set it before inviting the bot to client servers. |
+| `DISCORD_TEMPLATE_EXECUTION_ENABLED` | `true` to allow `/server setup`, `/server modifier` and `/template-create` to modify a server. Default `false`. |
 | `DATA_DIR` | Folder for runtime state (guild setups, social watcher, build jobs). Default `.data`. Use a persistent volume in the cloud. |
 | `NODE_ENV` | `production` stops writing debug files under `debug/`. |
 | `STAFF_ROLE_IDS` | Comma-separated role IDs allowed to use staff commands (on top of Administrator and staff roles bound by the server builder). |
@@ -33,7 +34,9 @@ Only `DISCORD_TOKEN` is required to boot. Every other variable is optional: the 
 | `STATUS_CHANNEL_ID`, `SITE_STATUS_URL`, `STATUS_CHECK_INTERVAL_MS` | Site status monitor (renames a channel). The channel falls back to the server builder binding. |
 | `SOCIALS_CHANNEL_ID`, `SOCIAL_FEEDS_JSON`, `SOCIAL_CHECK_INTERVAL_MS` | Social feed auto-post (RSS/Atom). The channel falls back to the server builder binding. |
 | `RULES_BANNER_URL` | Banner on top of `/rules-post`. |
-| `LMSTUDIO_*`, `BUILD_*`, `AI_SKILLS_*`, `ATTACHMENT_*` | AI template generation with `/build` (needs a local LM Studio). |
+| `AI_PROVIDER` | `lmstudio` (default, local) or `claude` (Anthropic API) for `/build` and `/server modifier demande:`. `AI_FALLBACK_PROVIDER` optionally names the other one, used when the main one is unreachable, misconfigured or times out. |
+| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `CLAUDE_EFFORT`, `CLAUDE_MAX_TOKENS`, `CLAUDE_TIMEOUT_MS` | Claude provider. Defaults: `claude-opus-5-5`, effort `high`. Every call is billed to the API account. |
+| `LMSTUDIO_*`, `BUILD_*`, `AI_SKILLS_*`, `ATTACHMENT_*` | LM Studio provider and `/build` pipeline settings. |
 
 Environment variables always take priority over what the server builder saved.
 
@@ -41,11 +44,14 @@ Environment variables always take priority over what the server builder saved.
 | Command | Who | What |
 | --- | --- | --- |
 | `/server templates` | Staff | List available templates. |
-| `/server preview template: [style]` | Staff | Show the structure, roles and settings of a template and check it can be applied on this server. Changes nothing. |
-| `/server setup template: [style] [reset] [rollback]` | Staff with Manage Server | Build the server (roles, categories, channels, permissions, messages, server settings) after a confirmation button. |
+| `/server preview template: [style] [couleur]` | Staff | Show the structure, roles and settings of a template and check it can be applied on this server. Changes nothing. |
+| `/server setup template: [style] [couleur] [reset] [rollback]` | Staff with Manage Server | Build the server (roles, categories, channels, permissions, messages, server settings) after a confirmation button. |
+| `/server modifier [demande] [template] [style] [couleur] [supprimer]` | Staff with Manage Server | Change a server the bot built: preview of what will be created, changed and removed, then a confirmation button. |
 | `/server status` | Staff | Show what was built on this server and which bot features are bound to it. |
-| `/build prompt: [file]` | Staff | Generate a draft template with AI (LM Studio). Drafts appear in `/server templates`. |
-| `/announce`, `/rules-post`, `/how-to-use-post`, `/links-post` | Staff | Post branded embeds. |
+| `/config voir / couleur / nom / pied / logo / bienvenue / site / reinitialiser` | Manage Server | This server's own name, color, footer, logo, welcome message and watched site. Panels already posted are updated. |
+| `/build prompt: [file]` | Staff | Generate a draft template with AI from a request ("fais un Discord pour…"). Drafts appear in `/server templates`. |
+| `/announce` | Staff | Post an announcement in this server's colors. |
+| `/rules-post`, `/how-to-use-post`, `/links-post` | Staff, home server only | Zero Limit's own posts. |
 | `/status` | Everyone | Bot status. |
 | `/template-create template: confirm:true [rollback]` | Staff | Apply a template without the confirmation buttons (scripted use). |
 
@@ -78,7 +84,19 @@ Stored in `templates/discord/`:
 - `esport-team`: esport team with a private roster area.
 - `communaute-esport`: big esport/community server: live statistics, site status, one pole per game, numbered Duo/Trio/Squad voice rooms, "create your channel" hub, tickets, role menu, stage for events, VIP, recruitment and staff areas (waiting room, offices, interviews).
 
-AI drafts from `/build` are saved in `templates/drafts/`.
+AI drafts from `/build` are saved in `templates/drafts/`. After the AI answers, a feature planner wires what a long-term server needs when the structure calls for it: welcome, rules and logs bindings, staff roles, a private `#logs` channel, a ticket panel, a "create a voice channel" hub and a role menu for notification/game roles. The `/build` report lists what it wired.
+
+### Modifying a built server
+`/server modifier` compares the target with what exists (through the IDs saved at setup) and applies only the differences:
+- `demande:` a change in plain words ("ajoute un pôle Valorant", "renomme #clips en #highlights"). The AI edits the server's current template, keeping every ID; an answer that rewrites most of the server is refused. The edited template is saved per server (`DATA_DIR/guild-templates/`), so later changes add up.
+- `style:` / `couleur:` restyle or recolor everything already built; `template:` switches to another template.
+- Objects deleted by hand are recreated. Objects no longer in the template are listed and kept, unless you set `supprimer:True` (the confirmation button then says how many will be deleted).
+- Channels, tickets and temporary voice channels the bot did not create from the template are never touched, and permission overwrites added by hand are kept. Each channel gets at most one edit (Discord limits renames to two per 10 minutes per channel).
+
+### One bot, many servers
+- `/config` sets each server's own name, color (hex or theme: bleu, rouge, violet, vert, orange, rose, turquoise, or, sombre), footer, logo, welcome title/message/banner and the site watched by its status channel. Changing the color can also recolor the roles built by the bot.
+- A theme chosen at `/server setup couleur:` colors the roles, panels, welcome and tickets of that server.
+- For client servers, register the commands globally: `npm run register-commands -- --global` (your home server keeps its home-only commands).
 
 ### Template format
 ```jsonc
@@ -174,7 +192,7 @@ Add one of these keys to a channel:
 - `"ticketPanel": { "title", "description", "buttonLabel", "categoryId" }` on a text channel: posts a button that opens a private `ticket-0001` channel for the member and the staff roles. Closing asks for a confirmation; a transcript (`ticket-0001.txt`) is then posted in `bindings.logsChannelId`, where openings and closings are logged too.
 - `"rolePanel": { "title", "description", "roles": ["role-id", ...] }` on a text channel: posts a menu of up to 25 roles. Picking a role toggles it (added if missing, removed if present); roles left unpicked are never touched. Roles with admin or moderation permissions are never given.
 
-Members who join a server built by the bot get a French welcome embed in the welcome channel, pointing to the rules (`settings.rulesChannelId`), the role menu and the ticket channel. Other servers keep the Zero Limit welcome.
+Members who join a server built by the bot get a welcome embed in the welcome channel, in that server's colors, pointing to the rules (`settings.rulesChannelId`), the role menu and the ticket channel. Its title and message come from `/config bienvenue` (variables `{membre}`, `{serveur}`, `{nombre}`, `{pseudo}`). Only the home server keeps the Zero Limit welcome.
 
 The bot needs **Move Members** for temporary voice channels (Administrator covers it). The `GuildVoiceStates` intent is used; it is not privileged, nothing to enable in the Developer Portal.
 
@@ -200,4 +218,4 @@ The bot needs **Move Members** for temporary voice channels (Administrator cover
 ```bash
 npm run verify-safe
 ```
-Runs syntax checks and every offline verification script (template fixtures, execution, server builder, server features, build pipeline guards). No Discord token or LM Studio is needed. `npm run verify-build-multi-briefs` needs a running LM Studio.
+Runs syntax checks and every offline verification script (template fixtures, execution, server builder, server features and modifications, AI providers, build pipeline guards). No Discord token, LM Studio or API key is needed and no AI call is made. `npm run verify-build-multi-briefs` needs a running LM Studio.
