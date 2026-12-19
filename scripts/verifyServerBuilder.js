@@ -155,6 +155,10 @@ const createFakeGuild = ({ community = false, botPermissions = [PermissionsBitFi
       },
     },
     edit: async (options) => { calls.push({ op: 'editGuild', options }); },
+    autoModerationRules: {
+      create: async (options) => { calls.push({ op: 'createAutoModRule', options }); return { id: `automod-${calls.length}` }; },
+    },
+    editOnboarding: async (options) => { calls.push({ op: 'editOnboarding', options }); return {}; },
   };
 
   return { guild, calls };
@@ -215,8 +219,10 @@ const main = async () => {
     assert(settings.payload.channelRefs.systemChannelId === 'general', 'system channel ref');
     const { options, skipped } = toGuildEditOptions(settings.payload, { systemChannelId: 'c1', rulesChannelId: 'c1' }, { isCommunity: false });
     assert(options.systemChannel === 'c1' && !options.rulesChannel && skipped.length === 1, 'rules channel must need Community');
-    const lastPhase = planResult.plan.phases[planResult.plan.phases.length - 1];
-    assert(lastPhase.steps[0] === settings, 'settings is not the last phase');
+    const settingsPhaseIndex = planResult.plan.phases.findIndex((phase) => phase.steps.includes(settings));
+    const creationPhaseIndex = planResult.plan.phases.findIndex((phase) => phase.steps.some((step) => step.action === 'create_channel'));
+    assert(settingsPhaseIndex > creationPhaseIndex, 'settings must come after channel creation');
+    assert(planResult.plan.phases.slice(settingsPhaseIndex + 1).every((phase) => phase.steps.every((step) => ['create_automod_rule', 'apply_onboarding'].includes(step.action))), 'only native features may follow the settings');
   });
 
   await check('bindings resolve role names to template ids', async () => {

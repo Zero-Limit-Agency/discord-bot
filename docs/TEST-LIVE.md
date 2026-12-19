@@ -8,6 +8,7 @@ Serveur de test : `1583855718283477054`. **Ne jamais utiliser l'ancien serveur `
 2. `npm install`, puis `npm run verify-safe` : la dernière ligne doit dire que toutes les vérifications passent.
 3. `.env` : `DISCORD_TOKEN`, `CLIENT_ID`, `GUILD_ID`, `BOT_OWNER_IDS` remplis, `DISCORD_TEMPLATE_EXECUTION_ENABLED=true`.
 4. Sur le serveur de test : bot **Administrateur**, son rôle **tout en haut** de la liste.
+5. Active le **mode Communauté** sur le serveur de test (Paramètres du serveur → Activer la communauté). Sans lui, l'Onboarding est ignoré et les forums deviennent des salons textuels.
 
 ## 1. Démarrage
 - `npm run register-commands` → `Slash commands registered scope=guild count=10`.
@@ -24,6 +25,10 @@ Serveur de test : `1583855718283477054`. **Ne jamais utiliser l'ancien serveur `
    - aucun panneau ticket ou menu de rôles n'a été posté, aucun compteur ni salon de statut ;
    - les réglages du serveur (vérification, salon AFK, notifications) sont appliqués.
 6. `/server status` → modèle, date en français, nombre de rôles, catégories et salons.
+7. Fonctions natives de Discord (elles marchent même bot éteint) :
+   - Paramètres du serveur → **AutoMod** : 4 règles (anti-spam, anti-mentions, anti-invitations, mots interdits), alertes dans `logs`. Test : avec un compte non staff, écris `discord.gg/test` dans `général` → message bloqué, alerte dans `logs`.
+   - Paramètres du serveur → **Onboarding** : les questions « À quels jeux joues-tu ? » et « Quelles notifications veux-tu ? ». S'il est indiqué comme désactivé, active-le et note le message affiché par Discord.
+   - Forums `suggestions`, `bugs`, `candidatures` : les tags existent, « tag obligatoire » est coché, les tags Acceptée/Refusée/Résolu sont réservés au staff.
 
 ## 3. Commandes réservées au propriétaire
 Avec un **autre compte** (un ami, ou un second compte) invité sur le serveur de test :

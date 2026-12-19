@@ -5,6 +5,7 @@ const {
   OverwriteType,
   PermissionsBitField,
 } = require('discord.js');
+const { buildForumOptions } = require('./nativeCommunity');
 const logger = require('../utils/logger');
 const { loadTemplate } = require('./discordTemplateService');
 const {
@@ -211,6 +212,7 @@ const buildChannelPayload = (channel, index, roleIds, warnings, errors, category
       parent: channel.categoryId || undefined,
       counter: channel.counter || undefined,
       separator: channel.separator || undefined,
+      forum: buildForumOptions(channel, warnings, `channels[${index}]`),
       permissionOverwrites: mergeOverwrites(inheritedOverwrites, explicitOverwrites),
     },
   };

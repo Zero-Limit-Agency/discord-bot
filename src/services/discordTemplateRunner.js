@@ -110,6 +110,21 @@ const executeStepWithAdapter = async (step, adapter, runtimeRefs) => {
         resolvedChannelIds,
       });
     }
+    case 'create_automod_rule':
+    case 'apply_onboarding': {
+      const method = step.action === 'create_automod_rule' ? 'createAutoModRule' : 'applyOnboarding';
+
+      if (typeof adapter[method] !== 'function') {
+        return { ok: false, error: `This adapter cannot run ${step.action}.` };
+      }
+
+      return adapter[method]({
+        templateRef: step.templateRef,
+        payload: step.payload,
+        resolveRole: (ref) => runtimeRefs[`FUTURE_ROLE_${ref}`] || null,
+        resolveChannel: (ref) => runtimeRefs[`FUTURE_CHANNEL_${ref}`] || null,
+      });
+    }
     default:
       return {
         ok: false,

@@ -1,5 +1,6 @@
 const { ChannelType, OverwriteType, PermissionsBitField } = require('discord.js');
 const { toGuildEditOptions } = require('../serverSettings');
+const { forumFlags, toAutomodRulePayload, toForumCreateOptions, toOnboardingPayload } = require('../nativeCommunity');
 
 const communityOnlyChannelTypes = new Set([ChannelType.GuildAnnouncement, ChannelType.GuildForum, ChannelType.GuildStageVoice]);
 const voiceLikeChannelTypes = new Set([ChannelType.GuildVoice, ChannelType.GuildStageVoice]);
@@ -176,6 +177,15 @@ const validateLiveExecutionPreflight = async (guild, executionPlanResult, prefli
     warnings.push(`${communityOnlyCount} announcement/forum/stage channel(s) will be downgraded (to text, or to voice for stages) because Community is not enabled on this server.`);
   }
 
+  if (steps.some((step) => step.action === 'apply_onboarding') && !isCommunityGuild(guild)) {
+    warnings.push('Onboarding needs a Community server: it will be skipped. Enable Community (Server Settings → Enable Community) before the setup to get it.');
+  }
+
+  if (steps.some((step) => step.action === 'create_automod_rule')
+    && botMember?.permissions && !botMember.permissions.has(PermissionsBitField.Flags.ManageGuild)) {
+    warnings.push('The bot lacks Manage Server: AutoMod rules will fail.');
+  }
+
   const settingsStep = steps.find((step) => step.action === 'apply_server_settings');
 
   if (settingsStep && botMember?.permissions && !botMember.permissions.has(PermissionsBitField.Flags.ManageGuild)) {
@@ -340,8 +350,15 @@ const createLiveDiscordExecutionAdapter = (guild) => ({
         userLimit: isVoiceLike ? payload.userLimit : undefined,
         parent: resolvedParentId || undefined,
         permissionOverwrites: overwrites,
+        ...(type === ChannelType.GuildForum ? toForumCreateOptions(payload.forum) : {}),
         reason: `Template creation: channel ${templateRef}`,
       });
+
+      if (type === ChannelType.GuildForum && forumFlags(payload.forum)) {
+        // Channel flags cannot be set at creation time.
+        await createdChannel.edit({ flags: forumFlags(payload.forum), reason: `Template creation: forum ${templateRef}` })
+          .catch((error) => warnings.push(`Forum "${templateRef}" was created but "tag required" could not be set: ${error.message}`));
+      }
 
       return {
         ok: true,
@@ -471,6 +488,55 @@ const createLiveDiscordExecutionAdapter = (guild) => ({
         ok: false,
         error: formatDiscordApiError('Server settings update', error),
       };
+    }
+  },
+
+  async createAutoModRule({ templateRef, payload, resolveRole, resolveChannel }) {
+    try {
+      const rule = await guild.autoModerationRules.create({
+        ...toAutomodRulePayload(payload, resolveRole, resolveChannel),
+        reason: `Template creation: AutoMod ${templateRef}`,
+      });
+
+      return { ok: true, action: 'createAutoModRule', runtimeId: rule.id };
+    } catch (error) {
+      return {
+        ok: false,
+        error: formatDiscordApiError(`AutoMod rule "${payload?.name || templateRef}"`, error),
+      };
+    }
+  },
+
+  async applyOnboarding({ payload, resolveRole, resolveChannel }) {
+    if (!isCommunityGuild(guild)) {
+      return {
+        ok: true,
+        action: 'applyOnboarding',
+        runtimeId: null,
+        warnings: ['Onboarding skipped: Community is not enabled on this server.'],
+      };
+    }
+
+    const onboarding = toOnboardingPayload(payload, resolveRole, resolveChannel);
+
+    try {
+      await guild.editOnboarding({ ...onboarding, reason: 'Template creation: onboarding' });
+      return { ok: true, action: 'applyOnboarding', runtimeId: guild.id };
+    } catch (error) {
+      // Discord refuses to enable onboarding until its requirements are met
+      // (enough default channels members can write in). Save it disabled so
+      // the owner only has to switch it on.
+      try {
+        await guild.editOnboarding({ ...onboarding, enabled: false, reason: 'Template creation: onboarding (disabled)' });
+        return {
+          ok: true,
+          action: 'applyOnboarding',
+          runtimeId: guild.id,
+          warnings: [`Onboarding saved but not enabled: ${error.message}. Finish it in Server Settings → Onboarding.`],
+        };
+      } catch (retryError) {
+        return { ok: false, error: formatDiscordApiError('Onboarding', retryError) };
+      }
     }
   },
 

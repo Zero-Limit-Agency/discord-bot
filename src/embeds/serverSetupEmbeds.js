@@ -164,6 +164,17 @@ const describeFeatures = (summary) => {
   return parts.length ? `Fonctions : ${parts.join(' · ')}` : null;
 };
 
+// Native Discord features: they work even with the bot offline.
+const describeNative = (summary) => {
+  const parts = [
+    summary.automodRules ? `AutoMod (${plural(summary.automodRules, 'règle')})` : null,
+    summary.onboarding ? 'questions d\'arrivée (Onboarding)' : null,
+    summary.forumsWithOptions ? plural(summary.forumsWithOptions, 'forum configuré', 'forums configurés') : null,
+  ].filter(Boolean);
+
+  return parts.length ? `🛡️ Natif Discord : ${parts.join(' · ')}` : null;
+};
+
 const describeLook = (template) => {
   const theme = THEMES[template?.theme];
   const parts = [
@@ -185,6 +196,7 @@ const createServerPreviewEmbed = ({ planResult, summary, warnings = [], resetPla
       planResult.template.liveFeatures === false
         ? '🧱 Structure seule : le serveur fonctionnera sans le bot (pas de tickets, menus de rôles, vocaux temporaires ni compteurs du bot).'
         : describeFeatures(summary),
+      describeNative(summary),
       describeLook(planResult.template),
     ].filter((line) => line !== null).join('\n'), DESCRIPTION_LIMIT));
 

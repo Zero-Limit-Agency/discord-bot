@@ -197,5 +197,12 @@
       "founder",
       "staff"
     ]
+  },
+  "automod": {
+    "spam": true,
+    "mentionSpam": 6,
+    "invites": true,
+    "words": ["*free nitro*", "*nitro gratuit*", "*nitro free*", "*free discord nitro*", "*steam gift*", "*cadeau steam*", "*crypto airdrop*", "*airdrop gratuit*"],
+    "exemptRoles": ["founder", "staff"]
   }
 }

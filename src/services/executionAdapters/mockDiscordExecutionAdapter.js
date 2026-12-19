@@ -49,6 +49,22 @@ const applyServerSettings = async ({ payload, resolvedChannelIds }) => ({
   resolvedChannelIds,
 });
 
+const createAutoModRule = async ({ templateRef, payload }) => ({
+  ok: true,
+  action: 'createAutoModRule',
+  templateRef,
+  simulatedId: createSimulatedId('AUTOMOD', templateRef),
+  payload,
+});
+
+const applyOnboarding = async ({ templateRef, payload }) => ({
+  ok: true,
+  action: 'applyOnboarding',
+  templateRef,
+  simulatedId: createSimulatedId('ONBOARDING', 'guild'),
+  payload,
+});
+
 const deleteResource = async ({ kind, id }) => ({
   ok: true,
   action: 'deleteResource',
@@ -56,7 +72,9 @@ const deleteResource = async ({ kind, id }) => ({
 });
 
 module.exports = {
+  applyOnboarding,
   applyServerSettings,
+  createAutoModRule,
   deleteResource,
   createRole,
   createCategory,

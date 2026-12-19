@@ -92,7 +92,7 @@
     { "id": "general", "emoji": "💬", "name": "général", "type": "text", "categoryId": "communaute", "topic": "Discussion libre." },
     { "id": "medias", "emoji": "📸", "name": "médias", "type": "text", "categoryId": "communaute", "topic": "Clips, captures et memes." },
     { "id": "presentations", "emoji": "🙋", "name": "présentations", "type": "text", "categoryId": "communaute", "topic": "Présente-toi à la communauté.", "slowmode": 60 },
-    { "id": "suggestions", "emoji": "💡", "name": "suggestions", "type": "forum", "categoryId": "communaute", "topic": "Une idée pour le serveur ? Propose-la ici." },
+    { "id": "suggestions", "emoji": "💡", "name": "suggestions", "type": "forum", "categoryId": "communaute", "topic": "Une idée pour le serveur ? Propose-la ici, un post par idée.", "tags": ["Idée", "Événement", "Salon", { "name": "En étude", "emoji": "🔎", "moderated": true }, { "name": "Acceptée", "emoji": "✅", "moderated": true }, { "name": "Refusée", "emoji": "❌", "moderated": true }], "defaultReaction": "👍", "sortOrder": "latest", "requireTag": true },
     { "id": "commandes-bot", "emoji": "🤖", "name": "commandes", "type": "text", "categoryId": "communaute", "topic": "Commandes des bots." },
 
     { "id": "aide", "emoji": "❓", "name": "aide", "type": "text", "categoryId": "support", "topic": "Besoin d'aide ? Ouvre un ticket juste en dessous.", "ticketPanel": {
@@ -102,7 +102,7 @@
       "categoryId": "tickets"
     } },
     { "id": "faq", "emoji": "📚", "name": "faq", "type": "text", "categoryId": "support", "topic": "Les questions fréquentes." },
-    { "id": "bugs", "emoji": "🐞", "name": "bugs", "type": "forum", "categoryId": "support", "topic": "Signale un bug du serveur ou du bot." },
+    { "id": "bugs", "emoji": "🐞", "name": "bugs", "type": "forum", "categoryId": "support", "topic": "Signale un bug du serveur ou du bot : ce qui se passe, où, et comment le reproduire.", "tags": ["Serveur", "Bot", "Salon", { "name": "Résolu", "emoji": "✅", "moderated": true }], "defaultReaction": "👀", "requireTag": true },
 
     { "id": "creer-vocal", "emoji": "➕", "name": "Créer un vocal", "type": "voice", "categoryId": "vocaux", "tempVoice": { "name": "🎮 Salon de {user}", "userLimit": 5 } },
     { "type": "separator", "categoryId": "vocaux" },
@@ -127,7 +127,7 @@
       { "target": "@everyone", "deny": ["send_messages"] },
       { "target": "recruteur", "allow": ["send_messages"] }
     ] },
-    { "id": "candidatures", "emoji": "📝", "name": "candidatures", "type": "forum", "categoryId": "recrutement", "topic": "Un post par candidature : jeu, rang, disponibilités." },
+    { "id": "candidatures", "emoji": "📝", "name": "candidatures", "type": "forum", "categoryId": "recrutement", "topic": "Un post par candidature : jeu, rang, disponibilités.", "tags": ["FPS", "Battle Royale", "MOBA", "Sport", "Staff", { "name": "Acceptée", "emoji": "✅", "moderated": true }, { "name": "Refusée", "emoji": "❌", "moderated": true }], "layout": "list", "requireTag": true },
 
     { "id": "staff-chat", "emoji": "🛡️", "name": "staff-chat", "type": "text", "categoryId": "staff", "topic": "Discussion interne." },
     { "id": "logs", "emoji": "📁", "name": "logs", "type": "text", "categoryId": "staff", "topic": "Journal du bot (tickets, setup)." },
@@ -158,5 +158,31 @@
     "socialsChannelId": "reseaux",
     "logsChannelId": "logs",
     "staffRoleIds": ["admin", "modo", "support"]
+  },
+  "automod": {
+    "spam": true,
+    "mentionSpam": 6,
+    "invites": true,
+    "exemptChannels": ["partenaires"],
+    "words": ["*free nitro*", "*nitro gratuit*", "*nitro free*", "*free discord nitro*", "*steam gift*", "*cadeau steam*", "*crypto airdrop*", "*airdrop gratuit*"],
+    "alertChannelId": "logs",
+    "exemptRoles": ["admin", "modo", "support"]
+  },
+  "onboarding": {
+    "defaultChannels": ["bienvenue", "regles", "annonces", "general", "medias", "presentations", "commandes-bot", "tournois", "suggestions"],
+    "prompts": [
+      { "title": "À quels jeux joues-tu ?", "single": false, "required": false, "options": [
+        {"title": "FPS", "emoji": "🎯", "description": "Le pôle FPS et ses vocaux.", "roles": ["jeu-fps"], "channels": ["infos-fps", "chat-fps", "lfg-fps"]},
+        {"title": "Battle Royale", "emoji": "🪂", "description": "Le pôle Battle Royale et ses vocaux.", "roles": ["jeu-battle-royale"], "channels": ["infos-battle-royale", "chat-battle-royale", "lfg-battle-royale"]},
+        {"title": "MOBA", "emoji": "🛡️", "description": "Le pôle MOBA et ses vocaux.", "roles": ["jeu-moba"], "channels": ["infos-moba", "chat-moba", "lfg-moba"]},
+        {"title": "Jeux de sport", "emoji": "⚽", "description": "Le pôle sport et ses vocaux.", "roles": ["jeu-sport"], "channels": ["infos-sport", "chat-sport", "lfg-sport"]}
+      ] },
+      { "title": "Quelles notifications veux-tu ?", "single": false, "required": false, "options": [
+        {"title": "Annonces", "emoji": "🔔", "description": "Les annonces importantes du serveur.", "roles": ["notif-annonces"]},
+        {"title": "Événements", "emoji": "🎉", "description": "Tournois, soirées et lives à venir.", "roles": ["notif-events"], "channels": ["agenda"]},
+        {"title": "Matchs", "emoji": "⚔️", "description": "Les matchs et résultats de l'équipe.", "roles": ["notif-matchs"]},
+        {"title": "Lives", "emoji": "🔴", "description": "Quand un live commence.", "roles": ["notif-lives"]}
+      ] }
+    ]
   }
 }

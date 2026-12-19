@@ -46,6 +46,9 @@ const summarizePlan = (planResult) => {
     channels: count('create_channel'),
     embeds: count('publish_onboarding_embed'),
     settings: count('apply_server_settings') > 0,
+    automodRules: count('create_automod_rule'),
+    onboarding: count('apply_onboarding') > 0,
+    forumsWithOptions: steps.filter((step) => step.action === 'create_channel' && step.payload?.forum).length,
     overwrites: planResult?.plan?.summary?.overwriteCount || 0,
     totalSteps: steps.length,
   };
@@ -66,7 +69,7 @@ const findMissingBotPermissions = (botMember, planResult) => {
 
   const summary = summarizePlan(planResult);
 
-  if (summary.settings && !permissions.has(PermissionsBitField.Flags.ManageGuild)) {
+  if ((summary.settings || summary.automodRules || summary.onboarding) && !permissions.has(PermissionsBitField.Flags.ManageGuild)) {
     missing.push('ManageGuild');
   }
 

@@ -198,6 +198,10 @@ const createFakeGuild = ({ community = false } = {}) => {
       },
     },
     edit: async (options) => { calls.push({ op: 'editGuild', options }); },
+    autoModerationRules: {
+      create: async (options) => { calls.push({ op: 'createAutoModRule', options }); return { id: `automod-${calls.length}` }; },
+    },
+    editOnboarding: async (options) => { calls.push({ op: 'editOnboarding', options }); return {}; },
   };
 
   return { guild, calls };

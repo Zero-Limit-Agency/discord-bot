@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const logger = require('../utils/logger');
 const { buildDiscordPayloads } = require('./discordPayloadBuilder');
+const { buildAutomodRules, buildOnboardingSpec, collectNativeRefs } = require('./nativeCommunity');
 
 const debugDirectoryPath = path.join(process.cwd(), 'debug', 'execution-plans');
 
@@ -120,6 +121,41 @@ const buildServerSettingsStep = (template, placeholders, warnings) => {
     payload: { ...payload, channelRefs },
     dependsOn,
   };
+};
+
+// Native AutoMod rules and onboarding. Unknown refs are reported here and
+// skipped at run time, so they never block the build.
+const buildNativeCommunitySteps = (template, placeholders, warnings) => {
+  const automodRules = buildAutomodRules(template.automod, warnings);
+  const onboarding = buildOnboardingSpec(template.onboarding, warnings);
+  const { roleRefs, channelRefs } = collectNativeRefs({ automodRules, onboarding });
+
+  roleRefs
+    .filter((ref) => !placeholders.rolePlaceholders[ref])
+    .forEach((ref) => warnings.push(`automod/onboarding references unknown role "${ref}"; it will be skipped.`));
+  channelRefs
+    .filter((ref) => !placeholders.channelPlaceholders[ref])
+    .forEach((ref) => warnings.push(`automod/onboarding references unknown channel "${ref}"; it will be skipped.`));
+
+  const steps = automodRules.map((rule) => ({
+    stepId: `automod-${rule.key}`,
+    action: 'create_automod_rule',
+    templateRef: `automod.${rule.key}`,
+    payload: rule,
+    dependsOn: [],
+  }));
+
+  if (onboarding) {
+    steps.push({
+      stepId: 'onboarding-1',
+      action: 'apply_onboarding',
+      templateRef: 'onboarding',
+      payload: onboarding,
+      dependsOn: [],
+    });
+  }
+
+  return steps;
 };
 
 const buildExecutionPlanFromPayloadResult = (payloadResult) => {
@@ -258,6 +294,7 @@ const buildExecutionPlanFromPayloadResult = (payloadResult) => {
     { name: 'Phase 3', label: 'Create Channels', steps: phase3Steps },
     { name: 'Phase 4', label: 'Publish Onboarding Embeds', steps: phase4Steps },
     { name: 'Phase 5', label: 'Apply Server Settings', steps: phase5Steps },
+    { name: 'Phase 6', label: 'Configure AutoMod And Onboarding', steps: buildNativeCommunitySteps(template, placeholders, warnings) },
   ];
 
   const overwriteCount = [...phase2Steps, ...phase3Steps]

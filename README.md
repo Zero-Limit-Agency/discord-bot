@@ -210,6 +210,47 @@ Members who join a server built by the bot get a welcome embed in the welcome ch
 
 The bot needs **Move Members** for temporary voice channels (Administrator covers it). The `GuildVoiceStates` intent is used; it is not privileged, nothing to enable in the Developer Portal.
 
+### Native Discord features (work without the bot)
+Set at build time and kept by Discord itself, so they keep working on structure-only servers, after the hand-over and with the bot offline. They are not removed by `fonctions:non`.
+
+**AutoMod** (needs Manage Server, works on any server):
+```jsonc
+"automod": {
+  "spam": true,                          // Discord's spam filter
+  "mentionSpam": 6,                      // block + 10 min timeout above 6 mentions (true = 6)
+  "invites": true,                       // block invite links to other servers
+  "words": ["*free nitro*"],             // blocked words, * = wildcard (max 1000)
+  "presets": ["profanity", "sexual", "slurs"], // Discord's lists (English)
+  "alertChannelId": "logs",              // staff alerts
+  "exemptRoles": ["admin", "modo"],
+  "exemptChannels": ["partenaires"],     // e.g. invites allowed there
+  "message": "Message bloqué par la modération automatique."
+}
+```
+Discord allows one spam rule, one mention rule, one preset rule and six keyword rules per server.
+
+**Onboarding** (questions shown to new members; needs a **Community** server):
+```jsonc
+"onboarding": {
+  "defaultChannels": ["bienvenue", "regles", "general"],
+  "prompts": [
+    { "title": "À quels jeux joues-tu ?", "single": false, "required": false,
+      "options": [{ "title": "FPS", "emoji": "🎯", "description": "Le pôle FPS",
+                    "roles": ["jeu-fps"], "channels": ["chat-fps"] }] }
+  ]
+}
+```
+Each option must give at least one role or channel. Discord only enables onboarding once there are at least 7 default channels, 5 of which members can write in; otherwise it is saved disabled and the owner switches it on in Server Settings → Onboarding. Without Community it is skipped: enable Community on the server **before** `/server setup` (Server Settings → Enable Community), which also keeps forums, announcement and stage channels.
+
+**Forum settings** (on `"type": "forum"` channels):
+```jsonc
+{ "id": "suggestions", "name": "suggestions", "type": "forum", "topic": "Guidelines shown to posters",
+  "tags": ["Idée", { "name": "Acceptée", "emoji": "✅", "moderated": true }],  // max 20; moderated = staff only
+  "defaultReaction": "👍", "layout": "list | gallery", "sortOrder": "latest | creation", "requireTag": true }
+```
+
+`/server modifier` does not change AutoMod rules or onboarding yet: adjust them in Server Settings.
+
 ## Invite The Bot
 1. Discord Developer Portal → your application → `OAuth2` → `URL Generator`.
 2. Scopes: `bot`, `applications.commands`.

@@ -130,5 +130,13 @@
     "welcomeChannelId": "bienvenue",
     "logsChannelId": "logs",
     "staffRoleIds": ["admin", "modo"]
+  },
+  "automod": {
+    "spam": true,
+    "mentionSpam": 6,
+    "invites": true,
+    "words": ["*free nitro*", "*nitro gratuit*", "*nitro free*", "*free discord nitro*", "*steam gift*", "*cadeau steam*", "*crypto airdrop*", "*airdrop gratuit*"],
+    "alertChannelId": "logs",
+    "exemptRoles": ["admin", "modo"]
   }
 }
