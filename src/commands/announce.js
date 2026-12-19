@@ -1,4 +1,5 @@
 const {
+  MessageFlags,
   EmbedBuilder,
   PermissionFlagsBits,
   SlashCommandBuilder,
@@ -93,7 +94,7 @@ module.exports = {
     if (!isStaffMember(interaction.member)) {
       await interaction.reply({
         content: ANNOUNCE_PERMISSION_ERROR,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -110,7 +111,7 @@ module.exports = {
     if (color === null) {
       await interaction.reply({
         content: 'Invalid color. Use a 6-digit hex value such as `#7A1632`.',
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -118,7 +119,7 @@ module.exports = {
     if (!canSendEmbedToChannel(channel, botMember, mention)) {
       await interaction.reply({
         content: ANNOUNCE_CHANNEL_ERROR,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -145,7 +146,7 @@ module.exports = {
 
       await interaction.reply({
         content: 'Announcement sent.',
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
 
       logger.info('Announcement sent', {
@@ -162,7 +163,7 @@ module.exports = {
 
       await interaction.reply({
         content: 'I could not send the announcement in that channel.',
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

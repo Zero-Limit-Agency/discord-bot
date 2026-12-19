@@ -1,4 +1,5 @@
 const {
+  MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
 } = require('discord.js');
@@ -50,7 +51,7 @@ module.exports = {
     if (!isStaffMember(interaction.member)) {
       await interaction.reply({
         content: PERMISSION_ERROR,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -61,7 +62,7 @@ module.exports = {
     if (!canSendEmbedsToChannel(channel, botMember)) {
       await interaction.reply({
         content: CHANNEL_ERROR,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -76,7 +77,7 @@ module.exports = {
 
       await interaction.reply({
         content: 'How to use posted.',
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
 
       logger.info('How to use guide posted', {
@@ -93,7 +94,7 @@ module.exports = {
 
       await interaction.reply({
         content: 'I could not post the guide in that channel.',
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

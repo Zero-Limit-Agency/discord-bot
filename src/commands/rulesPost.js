@@ -1,4 +1,5 @@
 const {
+  MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
 } = require('discord.js');
@@ -54,7 +55,7 @@ module.exports = {
     if (!isStaffMember(interaction.member)) {
       await interaction.reply({
         content: RULES_PERMISSION_ERROR,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -65,7 +66,7 @@ module.exports = {
     if (!canSendRulesToChannel(channel, botMember)) {
       await interaction.reply({
         content: RULES_CHANNEL_ERROR,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -80,7 +81,7 @@ module.exports = {
 
       await interaction.reply({
         content: 'Rules posted.',
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
 
       logger.info('Rules posted to channel', {
@@ -97,7 +98,7 @@ module.exports = {
 
       await interaction.reply({
         content: 'I could not post the rules in that channel.',
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },
