@@ -10,10 +10,13 @@ const { localize, resolveGuildLanguage, t } = require('../i18n');
  * "Create your channel" voice hubs: joining a hub creates a personal voice
  * channel next to it, moves the member there, and deletes it once empty.
  * Created channels are remembered on disk so a restart can clean them up.
+ * A hub whose name format has {n} makes numbered rooms instead ("Premium 1",
+ * "Premium 2"...): shared, with the hub's own permissions and no owner.
  */
 
 const getStorePath = () => path.join(config.dataDir, 'temp-voice.json');
 const creating = new Set();
+const reservedNumbers = new Set();
 
 const readStore = () => {
   try {
@@ -35,7 +38,7 @@ const writeStore = (store) => {
   }
 };
 
-// store: { [guildId]: { [channelId]: ownerId } }
+// store: { [guildId]: { [channelId]: ownerId, or "room:<hubId>:<n>" } }
 const trackChannel = (guildId, channelId, ownerId) => {
   const store = readStore();
   store[guildId] = { ...(store[guildId] || {}), [channelId]: ownerId };
@@ -58,6 +61,61 @@ const findHub = (guildId, channelId) => (getGuildFeatures(guildId).tempVoiceHubs
 
 const sanitizeName = (value, language = 'fr') => String(value || '').replace(/[\r\n]/g, ' ').trim().slice(0, 100)
   || t(language, 'voice.fallbackName');
+
+const copyOverwrites = (hubChannel) => hubChannel.permissionOverwrites.cache.map((overwrite) => ({
+  id: overwrite.id,
+  type: overwrite.type,
+  allow: overwrite.allow.bitfield,
+  deny: overwrite.deny.bitfield,
+}));
+
+const moveToNewChannel = async (member, channel) => {
+  try {
+    await member.voice.setChannel(channel, 'Moved to temporary voice channel');
+  } catch (error) {
+    // The member left the hub before the move: nobody will ever join or
+    // leave this channel, so no voice event would delete it.
+    logger.warn('Member could not be moved to temporary channel', { guildId: member.guild.id, error: error.message });
+    await deleteIfEmpty(channel);
+  }
+
+  return channel;
+};
+
+const createNumberedRoom = async (member, hub, hubChannel) => {
+  const guild = member.guild;
+  const keyOf = (number) => `room:${hub.channelId}:${number}`;
+  const tracked = getTrackedChannels(guild.id);
+  const used = new Set(Object.keys(tracked).filter((id) => guild.channels.cache.has(id)).map((id) => tracked[id]));
+  let number = 1;
+
+  // The lowest free number, kept aside while Discord creates the channel so
+  // two members joining together do not get the same one.
+  while (used.has(keyOf(number)) || reservedNumbers.has(keyOf(number))) {
+    number += 1;
+  }
+
+  const key = keyOf(number);
+  reservedNumbers.add(key);
+
+  try {
+    const channel = await guild.channels.create({
+      name: sanitizeName(hub.nameFormat.replace(/\{n\}/g, number).replace(/\{user\}/g, member.displayName)),
+      type: ChannelType.GuildVoice,
+      parent: hubChannel.parentId || hub.categoryId || undefined,
+      position: Number.isInteger(hubChannel.rawPosition) ? hubChannel.rawPosition + number : undefined,
+      bitrate: hubChannel.bitrate || undefined,
+      userLimit: hub.userLimit || undefined,
+      permissionOverwrites: copyOverwrites(hubChannel),
+      reason: `Numbered voice channel for ${member.user.tag}`,
+    });
+    trackChannel(guild.id, channel.id, key);
+    logger.info('Numbered voice channel created', { guildId: guild.id, channelId: channel.id, number });
+    return await moveToNewChannel(member, channel);
+  } finally {
+    reservedNumbers.delete(key);
+  }
+};
 
 const createPersonalChannel = async (member, hub, hubChannel) => {
   const guild = member.guild;
@@ -85,12 +143,7 @@ const createPersonalChannel = async (member, hub, hubChannel) => {
     parent: hubChannel.parentId || hub.categoryId || undefined,
     userLimit: hub.userLimit || undefined,
     permissionOverwrites: [
-      ...hubChannel.permissionOverwrites.cache.map((overwrite) => ({
-        id: overwrite.id,
-        type: overwrite.type,
-        allow: overwrite.allow.bitfield,
-        deny: overwrite.deny.bitfield,
-      })),
+      ...copyOverwrites(hubChannel),
       {
         id: member.id,
         allow: [
@@ -109,16 +162,7 @@ const createPersonalChannel = async (member, hub, hubChannel) => {
   trackChannel(guild.id, channel.id, member.id);
   logger.info('Temporary voice channel created', { guildId: guild.id, channelId: channel.id, ownerId: member.id });
 
-  try {
-    await member.voice.setChannel(channel, 'Moved to temporary voice channel');
-  } catch (error) {
-    // The member left the hub before the move: nobody will ever join or
-    // leave this channel, so no voice event would delete it.
-    logger.warn('Member could not be moved to temporary channel', { guildId: guild.id, error: error.message });
-    await deleteIfEmpty(channel);
-  }
-
-  return channel;
+  return moveToNewChannel(member, channel);
 };
 
 const deleteIfEmpty = async (channel) => {
@@ -168,7 +212,8 @@ const handleVoiceStateUpdate = async (oldState, newState) => {
   creating.add(creationKey);
 
   try {
-    await createPersonalChannel(newState.member, hub, newState.channel);
+    const createRoom = /\{n\}/.test(hub.nameFormat) ? createNumberedRoom : createPersonalChannel;
+    await createRoom(newState.member, hub, newState.channel);
   } catch (error) {
     logger.error('Temporary voice channel creation failed', { guildId: guild.id, error: error.message });
   } finally {

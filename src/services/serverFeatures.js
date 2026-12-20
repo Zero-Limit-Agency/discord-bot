@@ -2,6 +2,7 @@
  * Live features a template can switch on, per channel:
  *   - "counter": "members" | "boosts" | "voice" | "online"   (set by the layout)
  *   - "tempVoice": true | { "name": "🔊 Salon de {user}", "userLimit": 4 }
+ *     ({n} instead of {user}: shared rooms numbered 1, 2, 3...)
  *   - "ticketPanel": true | { "title", "description", "buttonLabel", "categoryId", "premium" }
  *   - "rolePanel": { "title", "description", "roles": ["role-ref", ...] }
  *

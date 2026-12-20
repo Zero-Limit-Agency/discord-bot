@@ -910,6 +910,31 @@ const main = async () => {
     const orphan = calls.filter((call) => call.op === 'createChannel').at(-1);
     assert(orphan.options.name === '🎮 Salon de Flash', 'second channel not created');
     assert(calls.some((call) => call.op === 'deleteChannel' && call.id === orphan.id), 'orphan temporary channel kept');
+
+    // A hub with {n} makes shared rooms: lowest free number, even when two members join together.
+    updateGuildSetup(guildId, (setup) => ({
+      ...setup,
+      features: { ...setup.features, tempVoiceHubs: [...setup.features.tempVoiceHubs, { channelId: 'premium-hub', categoryId: hub.categoryId, nameFormat: '💎・Premium {n}', userLimit: 0 }] },
+    }));
+    const premiumHub = { id: 'premium-hub', parentId: hub.categoryId, rawPosition: 4, bitrate: 96000, permissionOverwrites: { cache: [{ id: 'premium-role', type: 0, allow: { bitfield: 1n }, deny: { bitfield: 0n } }] } };
+    const createdRooms = () => calls.filter((call) => call.op === 'createChannel' && call.options.name.startsWith('💎・Premium'));
+    const join = (id) => {
+      const visitor = { id, guild, displayName: id, user: { bot: false, tag: id }, voice: { setChannel: async () => {} } };
+      return handleVoiceStateUpdate({ guild, channelId: null }, { guild, channelId: 'premium-hub', channel: premiumHub, member: visitor });
+    };
+    await Promise.all([join('801'), join('802')]);
+    await join('803');
+    assert(createdRooms().map((call) => call.options.name).join() === '💎・Premium 1,💎・Premium 2,💎・Premium 3', createdRooms().map((call) => call.options.name).join());
+    const room = createdRooms()[0].options;
+    assert(room.bitrate === 96000 && room.position === 5 && room.permissionOverwrites.length === 1 && room.permissionOverwrites[0].id === 'premium-role', 'room does not copy its hub');
+    const secondRoom = createdRooms()[1];
+    await handleVoiceStateUpdate({ guild, channelId: secondRoom.id, channel: guild.channels.cache.get(secondRoom.id) }, { guild, channelId: null });
+    await join('801');
+    assert(createdRooms().at(-1).options.name === '💎・Premium 2', `free number not reused: ${createdRooms().at(-1).options.name}`);
+
+    // Opening a Premium room does not count as the member's own channel.
+    await handleVoiceStateUpdate({ guild, channelId: null }, { guild, channelId: hub.channelId, channel: hubChannel, member: { ...member, id: '801', displayName: 'Vega' } });
+    assert(calls.filter((call) => call.op === 'createChannel').at(-1).options.name === '🎮 Salon de Vega', 'own channel not created');
   });
 
   await check('languages: requests understood in 9 languages, member texts follow /config langue', async () => {
