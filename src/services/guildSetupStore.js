@@ -211,6 +211,26 @@ const updateGuildSetup = (guildId, mutate) => {
   }
 };
 
+/** Forgets what the bot built on a server (used after a full wipe). */
+const deleteGuildSetup = (guildId) => {
+  if (!isSafeGuildId(guildId)) {
+    return false;
+  }
+
+  const filePath = getSetupPath(guildId);
+  cache.delete(guildId);
+
+  try {
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+    return true;
+  } catch (error) {
+    logger.error('Guild setup could not be deleted', { guildId, error: error.message });
+    return false;
+  }
+};
+
 const listGuildSetupIds = () => {
   const directoryPath = getSetupsDirectoryPath();
 
@@ -228,6 +248,7 @@ const getGuildFeatures = (guildId) => readGuildSetup(guildId)?.features || empty
 
 module.exports = {
   clearGuildSetupCache,
+  deleteGuildSetup,
   getGuildFeatures,
   listGuildSetupIds,
   updateGuildSetup,

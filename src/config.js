@@ -136,6 +136,13 @@ const config = {
     .split(',')
     .map((userId) => userId.trim())
     .filter((userId) => /^[0-9]{5,25}$/.test(userId)),
+  // Servers where /server effacer is always refused (comma-separated IDs).
+  protectedGuildIds: (process.env.PROTECTED_GUILD_IDS || '')
+    .split(',')
+    .map((guildId) => guildId.trim())
+    .filter((guildId) => /^[0-9]{5,25}$/.test(guildId)),
+  // Register slash commands on each server at startup and when the bot joins one.
+  autoRegisterCommands: String(process.env.AUTO_REGISTER_COMMANDS || 'true').trim().toLowerCase() !== 'false',
   // /server setup default: structure only (false) or with the bot's live
   // features (tickets, role menus, temporary voice, counters, status).
   liveFeaturesByDefault: String(process.env.LIVE_FEATURES || 'false').trim().toLowerCase() === 'true',

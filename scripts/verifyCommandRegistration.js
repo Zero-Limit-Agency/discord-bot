@@ -6,7 +6,7 @@
 process.env.NODE_ENV = 'production';
 
 const { InteractionContextType } = require('discord.js');
-const { buildRegistrationPlan, loadCommandModules } = require('../src/services/commandRegistry');
+const { buildGuildCommandSet, buildRegistrationPlan, loadCommandModules } = require('../src/services/commandRegistry');
 
 const results = [];
 
@@ -103,6 +103,39 @@ const main = async () => {
     });
     assert(!executed, 'command ran in a DM');
     assert(replies.length === 1 && /serveur|propriétaire/.test(replies[0].content), JSON.stringify(replies));
+  });
+
+  await check('per-server set: home server gets everything, others only shared commands', async () => {
+    const home = buildGuildCommandSet(modules, { isHome: true }).map((command) => command.name);
+    const other = buildGuildCommandSet(modules, { isHome: false }).map((command) => command.name);
+    assert(home.length === modules.length, `home has ${home.length}/${modules.length}`);
+    assert(homeOnlyNames.every((name) => !other.includes(name)), `home-only leaked: ${other}`);
+    assert(other.includes('server'), 'server missing on client servers');
+  });
+
+  await check('automatic sync registers on every server, skips when global commands exist', async () => {
+    const config = require('../src/config');
+    const previousHome = config.guildId;
+    config.guildId = '100';
+    const { syncAllGuildCommands } = require('../src/services/commandSync');
+    const makeGuild = (id) => ({ id, name: `g${id}`, sets: [], commands: { set: async function set(list) { this.owner.sets.push(list); } } });
+    const guilds = [makeGuild('100'), makeGuild('200')];
+    guilds.forEach((guild) => { guild.commands.owner = guild; });
+    const client = {
+      commands: new Map(modules.map((command) => [command.data.name, command])),
+      guilds: { cache: new Map(guilds.map((guild) => [guild.id, guild])) },
+      application: { commands: { fetch: async () => new Map() } },
+    };
+
+    const results = await syncAllGuildCommands(client);
+    assert(results.length === 2 && results.every((result) => result.ok), JSON.stringify(results));
+    assert(guilds[0].sets[0].length === modules.length, 'home server incomplete');
+    assert(guilds[1].sets[0].every((command) => !homeOnlyNames.includes(command.name)), 'home-only on client server');
+
+    client.application.commands.fetch = async () => new Map([['1', {}]]);
+    const skipped = await syncAllGuildCommands(client);
+    assert(skipped.length === 0 && guilds[1].sets.length === 1, 'synced despite global commands');
+    config.guildId = previousHome;
   });
 
   const failed = results.filter((result) => !result.ok);

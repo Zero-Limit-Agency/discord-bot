@@ -4,6 +4,7 @@ const { startSocialWatcher } = require('../services/socialWatcher');
 const { startCounterService } = require('../services/counterService');
 const { sweepTemporaryChannels } = require('../services/tempVoiceService');
 const { startYoutubeWatcher } = require('../services/youtubeWatcher');
+const { syncAllGuildCommands } = require('../services/commandSync');
 
 module.exports = {
   name: 'clientReady',
@@ -17,6 +18,10 @@ module.exports = {
     if (!require('../config').botOwnerIds.length) {
       logger.warn('BOT_OWNER_IDS is empty: any server admin can use the bot commands. Add your Discord user ID to reserve them.');
     }
+
+    await syncAllGuildCommands(client).catch((error) => {
+      logger.error('Failed to register slash commands on servers', { error: error.message });
+    });
 
     await startSiteStatusMonitor(client).catch((error) => {
       logger.error('Failed to start site status monitor', { error: error.message });

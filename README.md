@@ -25,6 +25,8 @@ Only `DISCORD_TOKEN` is required to boot. Every other variable is optional: the 
 | `DISCORD_TOKEN` | Bot token (required). |
 | `CLIENT_ID`, `GUILD_ID` | Needed by `npm run register-commands`. `GUILD_ID` is your own (home) server: the `.env` channels, staff roles, site status and socials only apply there. |
 | `BOT_OWNER_IDS` | Comma-separated user IDs that own the bot: every command is reserved to them, on every server (a client who becomes owner of the server cannot use them). Members' ticket and role buttons keep working. Empty: any server admin can use the commands. Set it before inviting the bot to client servers. |
+| `AUTO_REGISTER_COMMANDS` | `true` (default): at startup and whenever the bot joins a server, its slash commands are registered on that server (they appear instantly). Skipped automatically when global commands exist, to avoid duplicates. `false` to manage registration only with `npm run register-commands`. |
+| `PROTECTED_GUILD_IDS` | Comma-separated server IDs where `/server effacer` is always refused. |
 | `LIVE_FEATURES` | Default of `/server setup fonctions:`. `false` (default): structure only, the server works without the bot. `true`: tickets, role menus, temporary voice, counters and site status, which need the bot online. |
 | `DISCORD_TEMPLATE_EXECUTION_ENABLED` | `true` to allow `/server setup`, `/server modifier` and `/template-create` to modify a server. Default `false`. |
 | `DATA_DIR` | Folder for runtime state (guild setups, social watcher, build jobs). Default `.data`. Use a persistent volume in the cloud. |
@@ -102,7 +104,7 @@ AI drafts from `/build` are saved in `templates/drafts/`. After the AI answers, 
 ### One bot, many servers
 - `/config` sets each server's own name, color (hex or theme: bleu, rouge, violet, vert, orange, rose, turquoise, or, sombre), footer, logo, welcome title/message/banner and the site watched by its status channel. Changing the color can also recolor the roles built by the bot.
 - A theme chosen at `/server setup couleur:` colors the roles, panels, welcome and tickets of that server.
-- For client servers, register the commands globally: `npm run register-commands -- --global` (your home server keeps its home-only commands). Add `--dry-run` to see what would be registered without calling Discord. Global commands can take up to an hour to appear and only work in servers, never in DMs.
+- New servers get the commands automatically when the bot starts or joins them (`AUTO_REGISTER_COMMANDS`). Alternatively, register them globally: `npm run register-commands -- --global` (your home server keeps its home-only commands). Add `--dry-run` to see what would be registered without calling Discord. Global commands can take up to an hour to appear and only work in servers, never in DMs.
 - Step-by-step live test checklist (French): `docs/TEST-LIVE.md`.
 
 ### Languages
@@ -282,3 +284,13 @@ Each option must give at least one role or channel. Discord only enables onboard
 npm run verify-safe
 ```
 Runs syntax checks and every offline verification script (template fixtures, execution, server builder, server features and modifications, AI providers, build pipeline guards). No Discord token, LM Studio or API key is needed and no AI call is made. `npm run verify-build-multi-briefs` needs a running LM Studio.
+
+### Full wipe: `/server effacer`
+
+`/server effacer confirmation:<exact server name> [roles:False]` deletes every channel and category and, by default, every role the bot can delete, then recreates an empty `#général` and posts the report there. Use it before rebuilding an existing server with `/server setup`.
+
+- Owner-only, needs `DISCORD_TEMPLATE_EXECUTION_ENABLED=true`, "Manage Server" and a confirmation button. Message history is lost; members stay.
+- Never deleted: `@everyone`, integration roles (bots, boosts), roles at or above the bot's highest role.
+- Discord refuses to delete the rules and community-updates channels while Community is on: they are kept and reported.
+- Servers listed in `PROTECTED_GUILD_IDS` are always refused.
+

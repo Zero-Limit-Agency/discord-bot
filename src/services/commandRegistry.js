@@ -46,7 +46,14 @@ const buildRegistrationPlan = (commandModules, { global = false, guildId = '' } 
   };
 };
 
+/** Commands for one server: everything on the home server, shared commands elsewhere. */
+const buildGuildCommandSet = (commandModules, { isHome = false } = {}) => commandModules
+  .filter((command) => command?.data && typeof command.execute === 'function')
+  .filter((command) => isHome || !command.homeOnly)
+  .map(toGuildOnlyJson);
+
 module.exports = {
+  buildGuildCommandSet,
   buildRegistrationPlan,
   loadCommandModules,
 };
