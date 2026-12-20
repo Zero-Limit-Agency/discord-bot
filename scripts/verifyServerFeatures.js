@@ -25,6 +25,8 @@ const { STATUS_CHANNEL_NAMES, listStatusTargets, runSiteStatusCheck } = require(
 const { formatCount, refreshGuildCounters } = require('../src/services/counterService');
 const { isSelfAssignable, handleRoleSelect } = require('../src/services/rolePanelService');
 const { closeTicket, confirmCloseTicket, getOwnerId, openTicket } = require('../src/services/ticketService');
+const { checkSpam } = require('../src/services/antiSpamService');
+const { addStarRating } = require('../src/services/starRatingService');
 const { handleVoiceStateUpdate } = require('../src/services/tempVoiceService');
 const { findComponentHandler } = require('../src/components');
 const { createServerPreviewEmbed } = require('../src/embeds/serverSetupEmbeds');
@@ -820,6 +822,64 @@ const main = async () => {
     assert(premiumTranscript.files[0].name === `${premiumCall.options.name}.txt`, premiumTranscript.files[0].name);
     assert(premiumTranscript.embeds[0].data.title.startsWith('💎 Premium Ticket #'), premiumTranscript.embeds[0].data.title);
     assert(premiumTranscript.files[0].attachment.toString('utf8').startsWith('[PREMIUM] '), 'premium transcript header');
+
+    // The owner rates the help from the private copy; the staff copy shows it.
+    const ratedMessage = { id: '333', embeds: [], edit: async (payload) => { ratedMessage.embeds = payload.embeds; } };
+    transcriptsChannel.send = async (payload) => { ratedMessage.embeds = payload.embeds; return ratedMessage; };
+    transcriptsChannel.messages = { fetch: async (id) => (id === ratedMessage.id ? ratedMessage : null) };
+    let ownerCopy = null;
+    guild.client.users.fetch = async () => ({ send: async (payload) => { ownerCopy = payload; } });
+    await confirmCloseTicket({ ...closer, channel: { ...ticketChannel, id: 'rated-ticket', name: 'ticket-0009', delete: async () => {} } });
+    const stars = ownerCopy.components[0].components;
+    assert(stars.length === 5, 'no rating buttons in the private copy');
+    const rateClick = { isButton: () => true, customId: stars[3].data.custom_id, user: { id: '555' }, client: { guilds: { cache: new Map([[guild.id, guild]]) } }, update: async (payload) => { rateClick.updated = payload; } };
+    assert(rateClick.customId.length <= 100, 'rating button id too long');
+    await findComponentHandler(rateClick)(rateClick);
+    assert(rateClick.updated.components.length === 0, 'the ticket can be rated twice');
+    assert(ratedMessage.embeds[0].data.fields.at(-1).value === '⭐⭐⭐⭐ (4/5)', JSON.stringify(ratedMessage.embeds[0].data.fields));
+  });
+
+  await check('portfolios get a star, copied messages are stopped, staff and normal chat are left alone', async () => {
+    const guildId = '323456789012345678';
+    saveGuildSetup({ guildId, templateSlug: 'x', templateName: 'X' });
+    updateGuildSetup(guildId, (setup) => ({ ...setup, bindings: { starChannelIds: ['portfolios'], antiSpam: true, alertsChannelId: 'alerts' } }));
+    const alerts = [];
+    const guild = { id: guildId, channels: { cache: new Map([['alerts', { send: async (payload) => { alerts.push(payload); } }]]) } };
+    const makeMessage = (channelId, content, { admin = false, authorId = '1', files = [] } = {}) => {
+      const message = {
+        guild, guildId, channelId, content, reactions: [], deleted: false,
+        author: { id: authorId, username: 'member', bot: false },
+        attachments: new Map(files.map((file, index) => [String(index), file])),
+        react: async (emoji) => { message.reactions.push(emoji); },
+        delete: async () => { message.deleted = true; },
+      };
+      message.member = { guild, permissions: { has: () => admin }, roles: { cache: collection() }, timeout: async (ms) => { message.muted = ms; return message.member; } };
+      return message;
+    };
+    const link = makeMessage('portfolios', 'My work: https://example.com/me');
+    const chat = makeMessage('portfolios', 'nice one!');
+    const elsewhere = makeMessage('general', 'https://example.com/me');
+    for (const message of [link, chat, elsewhere]) await addStarRating(message);
+    assert(link.reactions[0] === '⭐' && !chat.reactions.length && !elsewhere.reactions.length, 'star on the wrong message');
+
+    const send = async (messages, step = 1000, start = 1e6) => {
+      const results = [];
+      for (const [index, message] of messages.entries()) results.push(await checkSpam(message, start + index * step));
+      return results;
+    };
+    const scam = ['a', 'b', 'c', 'd'].map((id) => makeMessage(id, 'Free gift https://scam.example'));
+    assert(JSON.stringify(await send(scam)) === '[false,false,true,true]', 'copies not detected');
+    assert(scam.every((message) => message.deleted), 'a copy was left');
+    assert(scam[2].muted === 3600000 && !scam[3].muted && alerts.length === 1, 'member not muted once, or several alerts');
+
+    const normal = [
+      ...['a', 'b', 'c'].map((id) => makeMessage(id, 'hello', { authorId: '2' })),
+      ...['a', 'b', 'c'].map((id) => makeMessage(id, 'Team announcement https://example.com', { authorId: '3', admin: true })),
+      ...['a', 'b', 'c'].map((id) => makeMessage(id, `A different message for channel ${id}`, { authorId: '4' })),
+    ];
+    await send(normal);
+    await send(['a', 'b', 'c'].map((id) => makeMessage(id, 'Same link, much later https://example.com', { authorId: '5' })), 40000);
+    assert(alerts.length === 1 && normal.every((message) => !message.deleted && !message.muted), 'a normal member was stopped');
   });
 
   await check('temporary voice: joining the hub creates a channel, leaving it empty deletes it', async () => {

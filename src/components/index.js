@@ -2,9 +2,11 @@ const { ROLE_SELECT_PREFIX, TICKET_OPEN_ID } = require('../services/featurePanel
 const {
   TICKET_CLOSE_CONFIRM_ID,
   TICKET_CLOSE_ID,
+  TICKET_RATE_PREFIX,
   closeTicket,
   confirmCloseTicket,
   openTicket,
+  rateTicket,
 } = require('../services/ticketService');
 const { handleRoleSelect } = require('../services/rolePanelService');
 
@@ -28,6 +30,10 @@ const findComponentHandler = (interaction) => {
 
     if (customId === TICKET_CLOSE_CONFIRM_ID) {
       return confirmCloseTicket;
+    }
+
+    if (customId.startsWith(TICKET_RATE_PREFIX)) {
+      return rateTicket;
     }
   }
 
