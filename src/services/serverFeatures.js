@@ -2,7 +2,8 @@
  * Live features a template can switch on, per channel:
  *   - "counter": "members" | "boosts" | "voice" | "online"   (set by the layout)
  *   - "tempVoice": true | { "name": "🔊 Salon de {user}", "userLimit": 4 }
- *   - "ticketPanel": true | { "title", "description", "buttonLabel", "categoryId" }
+ *     ({n} instead of {user}: shared rooms numbered 1, 2, 3...)
+ *   - "ticketPanel": true | { "title", "description", "buttonLabel", "categoryId", "premium" }
  *   - "rolePanel": { "title", "description", "roles": ["role-ref", ...] }
  *
  * After a setup, the template refs are turned into Discord IDs and stored
@@ -89,6 +90,7 @@ const collectSetupFeatures = (template, created) => {
         title: cleanString(options.title, 256) || t(language, 'ticket.panelTitle'),
         description: cleanString(options.description, 2000) || t(language, 'ticket.panelDescription'),
         buttonLabel: cleanString(options.buttonLabel, 80) || t(language, 'ticket.button'),
+        ...(options.premium === true ? { premium: true } : {}),
       });
     }
   });

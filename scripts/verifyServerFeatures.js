@@ -19,12 +19,15 @@ const { buildExecutionPlanFromPayloadResult } = require('../src/services/discord
 const { executeTemplateRunFromPlan } = require('../src/services/discordTemplateRunner');
 const { createLiveDiscordExecutionAdapter } = require('../src/services/executionAdapters/discordLiveExecutionAdapter');
 const { prepareServerSetup, runServerSetup } = require('../src/services/serverSetupService');
-const { clearGuildSetupCache, getGuildFeatures, readGuildSetup, saveGuildSetup } = require('../src/services/guildSetupStore');
+const { clearGuildSetupCache, getGuildFeatures, readGuildSetup, saveGuildSetup, updateGuildSetup } = require('../src/services/guildSetupStore');
 const config = require('../src/config');
 const { STATUS_CHANNEL_NAMES, listStatusTargets, runSiteStatusCheck } = require('../src/services/siteStatus');
 const { formatCount, refreshGuildCounters } = require('../src/services/counterService');
 const { isSelfAssignable, handleRoleSelect } = require('../src/services/rolePanelService');
 const { closeTicket, confirmCloseTicket, getOwnerId, openTicket } = require('../src/services/ticketService');
+const { checkSpam } = require('../src/services/antiSpamService');
+const { addStarRating } = require('../src/services/starRatingService');
+const { runPortfolioOfMonth } = require('../src/services/portfolioOfMonthService');
 const { handleVoiceStateUpdate } = require('../src/services/tempVoiceService');
 const { findComponentHandler } = require('../src/components');
 const { createServerPreviewEmbed } = require('../src/embeds/serverSetupEmbeds');
@@ -778,15 +781,145 @@ const main = async () => {
     await confirmCloseTicket(stranger);
     assert(closeReplies[closeReplies.length - 1].content.includes('Seuls'), 'a stranger could close the ticket');
 
+    const privateMessages = [];
+    guild.client = { ...guild.client, users: { fetch: async (id) => ({ id, send: async (payload) => { privateMessages.push({ id, payload }); } }) } };
     await confirmCloseTicket(closer);
     const logsChannel = guild.channels.cache.get(readGuildSetup(guild.id).bindings.logsChannelId);
     const transcript = logsChannel.sent.find((message) => message.files?.length);
     assert(transcript, 'no transcript posted in the logs channel');
     const text = transcript.files[0].attachment.toString('utf8');
     assert(text.indexOf('Bonjour') < text.indexOf('Réglé'), 'transcript not in chronological order');
+    assert(privateMessages.length === 1 && privateMessages[0].id === '555000555000555000', 'transcript not sent to the ticket owner');
+    assert(privateMessages[0].payload.files[0].attachment.toString('utf8') === text, 'the owner got another transcript');
+
+    // With a transcripts channel, the staff copy goes there. Closed DMs never block the closing.
+    const transcriptsChannel = { id: 'transcripts', sent: [], send: async (payload) => { transcriptsChannel.sent.push(payload); } };
+    guild.channels.cache.set(transcriptsChannel.id, transcriptsChannel);
+    updateGuildSetup(guild.id, (setup) => ({ ...setup, bindings: { ...setup.bindings, transcriptsChannelId: transcriptsChannel.id } }));
+    guild.client.users.fetch = async () => ({ send: async () => { throw new Error('Cannot send messages to this user'); } });
+    const logFiles = logsChannel.sent.filter((message) => message.files?.length).length;
+    const secondTicket = { ...ticketChannel, id: 'second-ticket', name: 'ticket-0002', delete: async () => {} };
+    await confirmCloseTicket({ ...closer, channel: secondTicket });
+    assert(transcriptsChannel.sent.length === 1 && transcriptsChannel.sent[0].files.length === 1, 'transcript not posted in its own channel');
+    assert(logsChannel.sent.filter((message) => message.files?.length).length === logFiles, 'transcript also posted in the logs');
 
     await confirmCloseTicket(closer);
     assert(closeReplies[closeReplies.length - 1].content.includes('déjà'), 'ticket closed twice');
+
+    // A Premium panel names its tickets apart, from the channel to the transcript.
+    assert(transcriptsChannel.sent[0].files[0].name === 'ticket-0002.txt', 'normal transcript renamed');
+    updateGuildSetup(guild.id, (setup) => ({
+      ...setup,
+      features: { ...setup.features, ticketPanels: [...setup.features.ticketPanels, { ...panel, channelId: 'premium-panel', premium: true }] },
+    }));
+    const premiumUser = { id: '666000666000666000', tag: 'abonne', toString: () => '<@666>' };
+    await openTicket({ ...interaction, channelId: 'premium-panel', user: premiumUser });
+    const premiumCall = calls.filter((call) => call.op === 'createChannel').at(-1);
+    assert(/^premium-ticket-\d{4}$/.test(premiumCall.options.name), premiumCall.options.name);
+    assert(getOwnerId({ topic: premiumCall.options.topic }) === premiumUser.id, 'premium ticket owner lost');
+    const premiumChannel = { ...ticketChannel, id: 'premium-ticket', name: premiumCall.options.name, topic: premiumCall.options.topic, delete: async () => {} };
+    await confirmCloseTicket({ ...closer, user: premiumUser, channel: premiumChannel });
+    const premiumTranscript = transcriptsChannel.sent.at(-1);
+    assert(premiumTranscript.files[0].name === `${premiumCall.options.name}.txt`, premiumTranscript.files[0].name);
+    assert(premiumTranscript.embeds[0].data.title.startsWith('💎 Premium Ticket #'), premiumTranscript.embeds[0].data.title);
+    assert(premiumTranscript.files[0].attachment.toString('utf8').startsWith('[PREMIUM] '), 'premium transcript header');
+
+    // The owner rates the help from the private copy; the staff copy shows it.
+    const ratedMessage = { id: '333', embeds: [], edit: async (payload) => { ratedMessage.embeds = payload.embeds; } };
+    transcriptsChannel.send = async (payload) => { ratedMessage.embeds = payload.embeds; return ratedMessage; };
+    transcriptsChannel.messages = { fetch: async (id) => (id === ratedMessage.id ? ratedMessage : null) };
+    let ownerCopy = null;
+    guild.client.users.fetch = async () => ({ send: async (payload) => { ownerCopy = payload; } });
+    await confirmCloseTicket({ ...closer, channel: { ...ticketChannel, id: 'rated-ticket', name: 'ticket-0009', delete: async () => {} } });
+    const stars = ownerCopy.components[0].components;
+    assert(stars.length === 5, 'no rating buttons in the private copy');
+    const rateClick = { isButton: () => true, customId: stars[3].data.custom_id, user: { id: '555' }, client: { guilds: { cache: new Map([[guild.id, guild]]) } }, update: async (payload) => { rateClick.updated = payload; } };
+    assert(rateClick.customId.length <= 100, 'rating button id too long');
+    await findComponentHandler(rateClick)(rateClick);
+    assert(rateClick.updated.components.length === 0, 'the ticket can be rated twice');
+    assert(ratedMessage.embeds[0].data.fields.at(-1).value === '⭐⭐⭐⭐ (4/5)', JSON.stringify(ratedMessage.embeds[0].data.fields));
+  });
+
+  await check('portfolios get a star, copied messages are stopped, staff and normal chat are left alone', async () => {
+    const guildId = '323456789012345678';
+    saveGuildSetup({ guildId, templateSlug: 'x', templateName: 'X' });
+    updateGuildSetup(guildId, (setup) => ({ ...setup, bindings: { starChannelIds: ['portfolios'], antiSpam: true, alertsChannelId: 'alerts' } }));
+    const alerts = [];
+    const guild = { id: guildId, channels: { cache: new Map([['alerts', { send: async (payload) => { alerts.push(payload); } }]]) } };
+    const makeMessage = (channelId, content, { admin = false, authorId = '1', files = [] } = {}) => {
+      const message = {
+        guild, guildId, channelId, content, reactions: [], deleted: false,
+        author: { id: authorId, username: 'member', bot: false },
+        attachments: new Map(files.map((file, index) => [String(index), file])),
+        react: async (emoji) => { message.reactions.push(emoji); },
+        delete: async () => { message.deleted = true; },
+      };
+      message.member = { guild, permissions: { has: () => admin }, roles: { cache: collection() }, timeout: async (ms) => { message.muted = ms; return message.member; } };
+      return message;
+    };
+    const link = makeMessage('portfolios', 'My work: https://example.com/me');
+    const chat = makeMessage('portfolios', 'nice one!');
+    const elsewhere = makeMessage('general', 'https://example.com/me');
+    for (const message of [link, chat, elsewhere]) await addStarRating(message);
+    assert(link.reactions[0] === '⭐' && !chat.reactions.length && !elsewhere.reactions.length, 'star on the wrong message');
+
+    const send = async (messages, step = 1000, start = 1e6) => {
+      const results = [];
+      for (const [index, message] of messages.entries()) results.push(await checkSpam(message, start + index * step));
+      return results;
+    };
+    const scam = ['a', 'b', 'c', 'd'].map((id) => makeMessage(id, 'Free gift https://scam.example'));
+    assert(JSON.stringify(await send(scam)) === '[false,false,true,true]', 'copies not detected');
+    assert(scam.every((message) => message.deleted), 'a copy was left');
+    assert(scam[2].muted === 3600000 && !scam[3].muted && alerts.length === 1, 'member not muted once, or several alerts');
+
+    const normal = [
+      ...['a', 'b', 'c'].map((id) => makeMessage(id, 'hello', { authorId: '2' })),
+      ...['a', 'b', 'c'].map((id) => makeMessage(id, 'Team announcement https://example.com', { authorId: '3', admin: true })),
+      ...['a', 'b', 'c'].map((id) => makeMessage(id, `A different message for channel ${id}`, { authorId: '4' })),
+    ];
+    await send(normal);
+    await send(['a', 'b', 'c'].map((id) => makeMessage(id, 'Same link, much later https://example.com', { authorId: '5' })), 40000);
+    assert(alerts.length === 1 && normal.every((message) => !message.deleted && !message.muted), 'a normal member was stopped');
+  });
+
+  await check('portfolio of the month: most voted post of the month, once, without the author and bot stars', async () => {
+    const guildId = '423456789012345678';
+    saveGuildSetup({ guildId, templateSlug: 'x', templateName: 'X' });
+    updateGuildSetup(guildId, (setup) => ({ ...setup, bindings: { starChannelIds: ['portfolios'], portfolioOfMonthChannelId: 'news' } }));
+    const voters = (count, extra = []) => [{ id: 'bot', bot: true }, ...extra.map((id) => ({ id })), ...Array.from({ length: count }, (_, index) => ({ id: `v${String(index).padStart(4, '0')}` }))];
+    const makePost = (id, date, author, users) => ({
+      id, channelId: 'portfolios', url: `https://discord.test/${id}`, content: `Work ${id}`, createdTimestamp: Date.parse(date), attachments: new Map(),
+      author: { id: author, bot: false, displayAvatarURL: () => 'https://discord.test/a.png' },
+      reactions: { cache: new Map([['⭐', { users: { fetch: async ({ after }) => {
+        const start = after ? users.findIndex((user) => user.id === after) + 1 : 0;
+        return new Map(users.slice(start, start + 100).map((user) => [user.id, user]));
+      } } }]]) },
+    });
+    const posts = [
+      makePost('january', '2027-01-01T10:00:00Z', 'a', voters(300)),
+      // 31 December 23:30 UTC is already January in Paris.
+      makePost('paris', '2026-12-31T23:30:00Z', 'a', voters(300)),
+      ...Array.from({ length: 120 }, (_, index) => makePost(`low${index}`, '2026-12-20T10:00:00Z', 'b', voters(1))),
+      makePost('self', '2026-12-10T10:00:00Z', 'c', voters(149, ['c'])),
+      makePost('winner', '2026-12-05T10:00:00Z', 'd', voters(150)),
+      makePost('november', '2026-11-20T10:00:00Z', 'e', voters(300)),
+    ];
+    const sent = [];
+    const source = { messages: { fetch: async ({ before }) => {
+      const start = before ? posts.findIndex((post) => post.id === before) + 1 : 0;
+      return new Map(posts.slice(start, start + 100).map((post) => [post.id, post]));
+    } } };
+    const guild = { id: guildId, channels: { cache: new Map([['portfolios', source], ['news', { send: async (payload) => { sent.push(payload); } }]]) } };
+    assert(await runPortfolioOfMonth(guild, Date.parse('2027-01-01T12:00:00Z')) === false && !sent.length, 'posted before the hour');
+    await runPortfolioOfMonth(guild, Date.parse('2027-01-01T17:05:00Z'));
+    assert(sent.length === 1 && sent[0].content === '<@d>' && sent[0].embeds.length === 1, `wrong winner: ${sent[0]?.content}`);
+    assert(sent[0].embeds[0].data.title.endsWith('December 2026') && sent[0].embeds[0].data.description.includes('150 stars'), JSON.stringify(sent[0].embeds[0].data));
+    await runPortfolioOfMonth(guild, Date.parse('2027-01-02T12:00:00Z'));
+    assert(sent.length === 1, 'posted twice');
+    posts.length = 0;
+    await runPortfolioOfMonth(guild, Date.parse('2027-02-01T18:00:00Z'));
+    assert(sent.length === 1 && readGuildSetup(guildId).portfolioOfMonthDone === '2027-01', 'posted without a vote');
   });
 
   await check('temporary voice: joining the hub creates a channel, leaving it empty deletes it', async () => {
@@ -817,6 +950,31 @@ const main = async () => {
     const orphan = calls.filter((call) => call.op === 'createChannel').at(-1);
     assert(orphan.options.name === '🎮 Salon de Flash', 'second channel not created');
     assert(calls.some((call) => call.op === 'deleteChannel' && call.id === orphan.id), 'orphan temporary channel kept');
+
+    // A hub with {n} makes shared rooms: lowest free number, even when two members join together.
+    updateGuildSetup(guildId, (setup) => ({
+      ...setup,
+      features: { ...setup.features, tempVoiceHubs: [...setup.features.tempVoiceHubs, { channelId: 'premium-hub', categoryId: hub.categoryId, nameFormat: '💎・Premium {n}', userLimit: 0 }] },
+    }));
+    const premiumHub = { id: 'premium-hub', parentId: hub.categoryId, rawPosition: 4, bitrate: 96000, permissionOverwrites: { cache: [{ id: 'premium-role', type: 0, allow: { bitfield: 1n }, deny: { bitfield: 0n } }] } };
+    const createdRooms = () => calls.filter((call) => call.op === 'createChannel' && call.options.name.startsWith('💎・Premium'));
+    const join = (id) => {
+      const visitor = { id, guild, displayName: id, user: { bot: false, tag: id }, voice: { setChannel: async () => {} } };
+      return handleVoiceStateUpdate({ guild, channelId: null }, { guild, channelId: 'premium-hub', channel: premiumHub, member: visitor });
+    };
+    await Promise.all([join('801'), join('802')]);
+    await join('803');
+    assert(createdRooms().map((call) => call.options.name).join() === '💎・Premium 1,💎・Premium 2,💎・Premium 3', createdRooms().map((call) => call.options.name).join());
+    const room = createdRooms()[0].options;
+    assert(room.bitrate === 96000 && room.position === 5 && room.permissionOverwrites.length === 1 && room.permissionOverwrites[0].id === 'premium-role', 'room does not copy its hub');
+    const secondRoom = createdRooms()[1];
+    await handleVoiceStateUpdate({ guild, channelId: secondRoom.id, channel: guild.channels.cache.get(secondRoom.id) }, { guild, channelId: null });
+    await join('801');
+    assert(createdRooms().at(-1).options.name === '💎・Premium 2', `free number not reused: ${createdRooms().at(-1).options.name}`);
+
+    // Opening a Premium room does not count as the member's own channel.
+    await handleVoiceStateUpdate({ guild, channelId: null }, { guild, channelId: hub.channelId, channel: hubChannel, member: { ...member, id: '801', displayName: 'Vega' } });
+    assert(calls.filter((call) => call.op === 'createChannel').at(-1).options.name === '🎮 Salon de Vega', 'own channel not created');
   });
 
   await check('languages: requests understood in 9 languages, member texts follow /config langue', async () => {
@@ -931,6 +1089,185 @@ const main = async () => {
       await require('../src/events/guildMemberAdd').execute({ id: '9', guild, user: { username: 'x' }, toString: () => '<@9>' });
       assert(!welcomeChannel.sent.some((message) => String(message.content).includes('<@9>')), 'welcome sent on a structure-only server');
     }
+  });
+
+  await check('member role: given on arrival, after the rules screening and at startup, never to bots', async () => {
+    const { catchUpMemberRoles } = require('../src/services/memberRoleService');
+    const memberAdd = require('../src/events/guildMemberAdd');
+    const memberUpdate = require('../src/events/guildMemberUpdate');
+    const { guild } = createFakeGuild();
+    guild.id = '423456789012345678';
+    const role = { id: '777', name: 'Member', editable: true };
+    guild.roles.cache.set(role.id, role);
+    const makeMember = (id, { bot = false, pending = false, inGuild = guild } = {}) => {
+      const owned = new Map();
+      return {
+        id, guild: inGuild, pending, user: { bot, username: id }, toString: () => `<@${id}>`,
+        roles: { cache: owned, add: async (added) => { owned.set(added.id, added); } },
+      };
+    };
+    const has = (member) => member.roles.cache.has(role.id);
+
+    const unbound = makeMember('1');
+    await memberAdd.execute(unbound);
+    assert(!has(unbound), 'role given without a binding');
+
+    saveGuildSetup({ guildId: guild.id, templateName: 'x', runtimeRefs: {} });
+    updateGuildSetup(guild.id, (setup) => ({ ...setup, bindings: { ...setup.bindings, memberRoleId: role.id } }));
+
+    const human = makeMember('2');
+    const robot = makeMember('3', { bot: true });
+    const pending = makeMember('4', { pending: true });
+    await memberAdd.execute(human);
+    await memberAdd.execute(robot);
+    await memberAdd.execute(pending);
+    assert(has(human) && !has(robot) && !has(pending), 'wrong members got the role on arrival');
+
+    pending.pending = false;
+    await memberUpdate.execute({ pending: false }, pending);
+    assert(!has(pending), 'role given on an unrelated update');
+    await memberUpdate.execute({ pending: true }, pending);
+    assert(has(pending), 'role not given after the rules screening');
+
+    const missed = makeMember('5');
+    const missedBot = makeMember('6', { bot: true });
+    guild.members.fetch = async () => new Map([[human.id, human], [missed.id, missed], [missedBot.id, missedBot]]);
+    await catchUpMemberRoles({ guilds: { cache: new Map([[guild.id, guild]]) } });
+    assert(has(missed) && !has(missedBot), 'startup catch-up failed');
+
+    role.editable = false;
+    const refused = makeMember('7');
+    await memberAdd.execute(refused);
+    assert(!has(refused), 'role above the bot was given');
+  });
+
+  await check('rules reaction: the member role waits for the click, also made while the bot was off', async () => {
+    const { catchUpMemberRoles } = require('../src/services/memberRoleService');
+    const memberAdd = require('../src/events/guildMemberAdd');
+    const memberUpdate = require('../src/events/guildMemberUpdate');
+    const reactionAdd = require('../src/events/messageReactionAdd');
+    const { guild } = createFakeGuild();
+    guild.id = '523456789012345678';
+    const role = { id: '777', name: 'Member', editable: true };
+    guild.roles.cache.set(role.id, role);
+    const rulesReaction = { channelId: 'rules', messageId: 'm1', emoji: '✅' };
+    saveGuildSetup({ guildId: guild.id, templateName: 'x', runtimeRefs: {} });
+    updateGuildSetup(guild.id, (setup) => ({ ...setup, bindings: { ...setup.bindings, memberRoleId: role.id, rulesReaction } }));
+    const members = new Map();
+    guild.members.fetch = async (id) => (id ? members.get(id) : members);
+    const makeMember = (id, bot = false) => {
+      const cache = new Map();
+      const member = { id, guild, pending: false, user: { id, username: id, bot }, toString: () => id, roles: { cache, add: async (added) => { cache.set(added.id, added); } } };
+      members.set(id, member);
+      return member;
+    };
+    const has = (member) => member.roles.cache.has(role.id);
+    const click = (member, { messageId = 'm1', emoji = '✅' } = {}) => reactionAdd.execute({ message: { id: messageId, guild }, emoji: { name: emoji } }, member.user);
+
+    const member = makeMember('1');
+    await memberAdd.execute(member);
+    await memberUpdate.execute({ pending: true }, member);
+    assert(!has(member), 'role given before the click');
+    await click(member, { messageId: 'other' });
+    await click(member, { emoji: '❌' });
+    assert(!has(member), 'role given for another message or emoji');
+    await click(member);
+    assert(has(member), 'role not given after the click');
+    const robot = makeMember('2', true);
+    await click(robot);
+    assert(!has(robot), 'role given to a bot');
+
+    // 101 people clicked while the bot was off: two pages of 100 at most.
+    const late = makeMember('3');
+    const undecided = makeMember('4');
+    const clicked = [...Array.from({ length: 100 }, (_, index) => `gone${index}`), '3'];
+    const users = {
+      fetch: async ({ limit, after }) => {
+        const start = after ? clicked.indexOf(after) + 1 : 0;
+        return new Map(clicked.slice(start, start + limit).map((id) => [id, {}]));
+      },
+    };
+    const message = { reactions: { cache: collection([['✅', { emoji: { name: '✅' }, users }]]) } };
+    guild.channels.cache.set('rules', { id: 'rules', messages: { fetch: async () => message } });
+    await catchUpMemberRoles({ guilds: { cache: new Map([[guild.id, guild]]) } });
+    assert(has(late) && !has(undecided), 'startup catch-up is wrong');
+  });
+
+  await check('role menu: labels and emojis can differ from the role names', async () => {
+    const { guild } = createFakeGuild();
+    guild.roles.cache.set('1', { id: '1', name: 'FR' });
+    guild.roles.cache.set('2', { id: '2', name: 'EN' });
+    const menu = buildRolePanel({ roleIds: ['1', '2'], options: { 1: { label: 'French', emoji: '🇫🇷' } } }, 0, guild).components[0].toJSON().components[0];
+    assert(menu.options[0].label === 'French' && menu.options[0].emoji.name === '🇫🇷', JSON.stringify(menu.options[0]));
+    assert(menu.options[1].label === 'EN' && !menu.options[1].emoji, JSON.stringify(menu.options[1]));
+  });
+
+  await check('server logs: opt-in, every kind of event, never the bot messages', async () => {
+    const { AuditLogEvent, embedLength } = require('discord.js');
+    const logs = require('../src/services/serverLogService');
+    const { guild } = createFakeGuild();
+    guild.id = '623456789012345678';
+    const logsChannel = await guild.channels.create({ name: 'logs', type: ChannelType.GuildText });
+    const setBindings = (bindings) => updateGuildSetup(guild.id, (setup) => ({ ...setup, bindings: { ...setup.bindings, ...bindings } }));
+    saveGuildSetup({ guildId: guild.id, templateName: 'x', runtimeRefs: {} });
+    setBindings({ logsChannelId: logsChannel.id });
+    const user = { id: '42', username: 'nova' };
+    const member = { id: '42', guild, user };
+    const message = (content, extra = {}) => ({ guild, channelId: 'c', author: user, content, url: 'https://discord.com/x', attachments: new Map(), ...extra });
+    const sent = () => logsChannel.sent.flatMap((payload) => payload.embeds);
+
+    logs.logMessageDelete(message('not logged'));
+    await logs.flushServerLogs(guild);
+    assert(!logsChannel.sent.length, 'logged without opting in');
+
+    setBindings({ logEverything: true });
+    logs.logMessageDelete(message('secret plan'));
+    logs.logMessageDelete(message('bot panel', { author: { id: '1', username: 'robot', bot: true } }));
+    logs.logMessageDelete({ guild, channelId: 'c', author: null, partial: true });
+    logs.logMessageUpdate(message('one'), message('two', { editedTimestamp: 1 }));
+    logs.logMessageUpdate(message('same text'), message('same text', { editedTimestamp: 1 }));
+    logs.logVoiceState({ guild, channelId: null }, { guild, channelId: 'v', channel: { name: 'Chill' }, member });
+    logs.logVoiceState({ guild, channelId: 'v', channel: { name: 'Chill' } }, { guild, channelId: null, member });
+    logs.logCommand({ guild, user, channelId: 'c', toString: () => '/status' });
+    logs.logAuditEntry({
+      action: AuditLogEvent.MemberRoleUpdate, actionType: 'Update', targetType: 'User', targetId: '42', target: user, executorId: '7',
+      changes: [{ key: '$add', new: [{ id: 'r', name: 'VIP' }] }], reason: 'thanks',
+    }, guild);
+    logs.logAuditEntry({
+      action: AuditLogEvent.ChannelOverwriteUpdate, actionType: 'Update', targetType: 'Channel', targetId: 'c', executorId: '7', extra: { id: 'r', name: 'VIP' },
+      changes: [{ key: 'allow', old: '0', new: '1024' }],
+    }, guild);
+    logs.logAuditEntry({
+      action: AuditLogEvent.ChannelDelete, actionType: 'Delete', targetType: 'Channel', targetId: 'z', target: { id: 'z' }, executorId: '7',
+      changes: [{ key: 'name', old: 'old-room' }, { key: 'nsfw', old: false }],
+    }, guild);
+    const channelEntry = (action, actionType, type, changes) => logs.logAuditEntry({
+      action, actionType, targetType: 'Channel', targetId: 'k', target: { id: 'k', type }, executorId: '7', changes,
+    }, guild);
+    channelEntry(AuditLogEvent.ChannelUpdate, 'Update', ChannelType.GuildText, [{ key: 'name', old: 'a', new: 'b' }]);
+    channelEntry(AuditLogEvent.ChannelUpdate, 'Update', ChannelType.GuildCategory, [{ key: 'name', old: 'c', new: 'd' }]);
+    channelEntry(AuditLogEvent.ChannelDelete, 'Delete', undefined, [{ key: 'name', old: 'OLD' }, { key: 'type', old: ChannelType.GuildCategory }]);
+    logs.logAuditEntry({ action: AuditLogEvent.RoleUpdate, actionType: 'Update', targetType: 'Role', targetId: 'r', executorId: '7', changes: [{ key: 'color', old: 0, new: 255 }] }, guild);
+    await logs.flushServerLogs(guild);
+
+    const text = JSON.stringify(sent().map((embed) => embed.toJSON()));
+    assert(sent().length === 13, `${sent().length} entries: ${sent().map((embed) => embed.data.title).join(' | ')}`);
+    for (const expected of ['secret plan', '**Before:** one', '**After:** two', 'Channel renamed', 'Category renamed', 'Category deleted', 'Role changed', '#0000ff', '/status', 'Added: VIP', 'Reason: thanks', '+ViewChannel', 'For: VIP', '#old-room', 'sent before the bot started']) {
+      assert(text.includes(expected), `missing in the logs: ${expected}`);
+    }
+    for (const unwanted of ['bot panel', 'same text', 'undefined']) {
+      assert(!text.includes(unwanted), `should not be in the logs: ${unwanted}`);
+    }
+    assert(logsChannel.sent.every((payload) => payload.embeds.length <= 10 && !payload.allowedMentions.parse.length), 'too many embeds, or mentions allowed');
+
+    // A burst is split to stay under Discord's 6000 characters per message.
+    logsChannel.sent.length = 0;
+    for (let index = 0; index < 12; index += 1) {
+      logs.logMessageDelete(message('x'.repeat(1900)));
+    }
+    await logs.flushServerLogs(guild);
+    assert(sent().length === 12, 'entries lost in a burst');
+    assert(logsChannel.sent.every((payload) => payload.embeds.reduce((total, embed) => total + embedLength(embed.data), 0) <= 6000), 'message too long');
   });
 
   await check('commands are reserved to BOT_OWNER_IDS; member buttons stay open', async () => {

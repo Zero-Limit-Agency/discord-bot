@@ -6,6 +6,7 @@ const { findComponentHandler } = require('../components');
 const { isHomeGuild } = require('../utils/homeGuild');
 const config = require('../config');
 const { isBotOwner } = require('../utils/permissions');
+const { logCommand } = require('../services/serverLogService');
 
 const globalCrashDebugDirectoryPath = path.join(process.cwd(), 'debug', 'global-command-crashes');
 
@@ -102,6 +103,7 @@ module.exports = {
       return;
     }
 
+    logCommand(interaction);
     const command = interaction.client.commands.get(interaction.commandName);
 
     if (!command) {

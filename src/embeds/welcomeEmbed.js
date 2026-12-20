@@ -1,4 +1,4 @@
-const { EmbedBuilder } = require('discord.js');
+const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
 const config = require('../config');
 const { readGuildProfile } = require('../services/guildProfileStore');
 const { fillTemplateText, resolveGuildBranding } = require('../services/guildBranding');
@@ -46,6 +46,13 @@ const createZeroLimitWelcomeEmbed = (member) => {
 
 const existingChannelId = (guild, channelId) => (channelId && guild.channels.cache.has(channelId) ? channelId : null);
 
+// A new member may not see every channel yet (see memberRoleService).
+const visibleChannelId = (member, channelId) => {
+  const id = existingChannelId(member.guild, channelId);
+  const permissions = id ? member.guild.channels.cache.get(id).permissionsFor?.(member) : null;
+  return permissions && !permissions.has(PermissionFlagsBits.ViewChannel) ? null : id;
+};
+
 const createServerWelcomeEmbed = (member, setup, profile) => {
   const guild = member.guild;
   const branding = resolveGuildBranding(guild);
@@ -53,7 +60,7 @@ const createServerWelcomeEmbed = (member, setup, profile) => {
   const features = setup?.features || {};
   const rulesChannelId = existingChannelId(guild, guild.rulesChannelId || setup?.bindings?.rulesChannelId);
   const rolesChannelId = existingChannelId(guild, features.rolePanels?.[0]?.channelId);
-  const ticketsChannelId = existingChannelId(guild, features.ticketPanels?.[0]?.channelId);
+  const ticketsChannelId = visibleChannelId(member, features.ticketPanels?.[0]?.channelId);
   // The welcome speaks the server's language (/config langue).
   const language = resolveGuildLanguage(guild);
   const field = (key, channelId) => ({

@@ -5,6 +5,8 @@ const { startCounterService } = require('../services/counterService');
 const { sweepTemporaryChannels } = require('../services/tempVoiceService');
 const { startYoutubeWatcher } = require('../services/youtubeWatcher');
 const { syncAllGuildCommands } = require('../services/commandSync');
+const { catchUpMemberRoles } = require('../services/memberRoleService');
+const { startPortfolioOfMonth } = require('../services/portfolioOfMonthService');
 
 module.exports = {
   name: 'clientReady',
@@ -46,5 +48,8 @@ module.exports = {
     await sweepTemporaryChannels(client).catch((error) => {
       logger.error('Failed to clean temporary voice channels', { error: error.message });
     });
+
+    startPortfolioOfMonth(client);
+    await catchUpMemberRoles(client);
   },
 };

@@ -5,12 +5,14 @@ const logger = require('../utils/logger');
 const { getGuildBinding, readGuildSetup } = require('../services/guildSetupStore');
 const { requestCounterRefresh } = require('../services/counterService');
 const { readGuildProfile } = require('../services/guildProfileStore');
+const { giveMemberRole } = require('../services/memberRoleService');
 const { isHomeGuild } = require('../utils/homeGuild');
 
 module.exports = {
   name: 'guildMemberAdd',
   async execute(member) {
     requestCounterRefresh(member.guild);
+    await giveMemberRole(member);
 
     // A server delivered as structure only gets no message from the bot.
     if (readGuildSetup(member.guild.id)?.liveFeatures === false) {

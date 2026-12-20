@@ -48,6 +48,14 @@ const buildTicketPanel = (panel, guild = null) => {
   };
 };
 
+// panel.options ({ roleId: { label, emoji } }) is optional: the menu can show
+// "French" with a flag for a role named "FR".
+const buildRoleOption = (role, option = {}) => ({
+  label: (option.label || role.name).slice(0, 100),
+  value: role.id,
+  ...(option.emoji ? { emoji: option.emoji } : {}),
+});
+
 const buildRolePanel = (panel, panelIndex, guild) => {
   const roles = panel.roleIds
     .map((roleId) => guild.roles.cache.get(roleId))
@@ -70,10 +78,10 @@ const buildRolePanel = (panel, panelIndex, guild) => {
       new ActionRowBuilder().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId(`${ROLE_SELECT_PREFIX}${panelIndex}`)
-          .setPlaceholder(t(language, 'roles.placeholder'))
+          .setPlaceholder(panel.placeholder || t(language, 'roles.placeholder'))
           .setMinValues(1)
           .setMaxValues(roles.length)
-          .addOptions(roles.map((role) => ({ label: role.name.slice(0, 100), value: role.id }))),
+          .addOptions(roles.map((role) => buildRoleOption(role, panel.options?.[role.id]))),
       ),
     ],
   };

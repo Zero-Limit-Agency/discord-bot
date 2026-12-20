@@ -204,13 +204,22 @@ Presets: `zla` (`╭・📢 INFORMATIONS` / `📜・règles`), `pipe`, `point`, 
 
 ### Live features
 Add one of these keys to a channel:
-- `"tempVoice": { "name": "🎮 Salon de {user}", "userLimit": 5 }` on a voice channel: joining it creates a personal voice channel (the owner can rename, move and mute), deleted once empty. If the member leaves before being moved, the new channel is removed right away.
-- `"ticketPanel": { "title", "description", "buttonLabel", "categoryId" }` on a text channel: posts a button that opens a private `ticket-0001` channel for the member and the staff roles. Closing asks for a confirmation; a transcript (`ticket-0001.txt`) is then posted in `bindings.logsChannelId`, where openings and closings are logged too.
+- `"tempVoice": { "name": "🎮 Salon de {user}", "userLimit": 5 }` on a voice channel: joining it creates a personal voice channel (the owner can rename, move and mute), deleted once empty. If the member leaves before being moved, the new channel is removed right away. With `{n}` in the name (`"💎・Premium {n}"`), the hub makes shared rooms numbered from the lowest free number, with the permissions and bitrate of the hub and no owner.
+- `"ticketPanel": { "title", "description", "buttonLabel", "categoryId", "premium" }` on a text channel: posts a button that opens a private `ticket-0001` channel for the member and the staff roles. Closing asks for a confirmation; a transcript (`ticket-0001.txt`) is then posted in `bindings.transcriptsChannelId` (or `bindings.logsChannelId`, where openings are logged) and sent in private to the member who opened the ticket. With `"premium": true`, the channel and the transcript are named `premium-ticket-0001` and every title says "Premium". The private copy has 1 to 5 star buttons: the rating is added to the staff copy of the transcript.
+- `bindings.starChannelIds`: the bot adds a ⭐ under every link or file posted in these channels, so members can vote (portfolios).
+- `bindings.portfolioOfMonthChannelId`: on the 1st of each month at 18:00 (Paris), the post of the previous month with the most stars is shown in this channel. The stars of the bot and of the author do not count; nothing is posted without a vote.
+- `bindings.antiSpam: true`: the same message sent in 3 channels, or 5 times, within 30 seconds is deleted and its author muted for an hour, except for the staff. The alert goes to `bindings.alertsChannelId`, else the logs channel.
 - `"rolePanel": { "title", "description", "roles": ["role-id", ...] }` on a text channel: posts a menu of up to 25 roles. Picking a role toggles it (added if missing, removed if present); roles left unpicked are never touched. Roles with admin or moderation permissions are never given.
 
 Members who join a server built by the bot get a welcome embed in the welcome channel, in that server's colors, pointing to the rules (`settings.rulesChannelId`), the role menu and the ticket channel. Its title and message come from `/config bienvenue` (variables `{membre}`, `{serveur}`, `{nombre}`, `{pseudo}`). Only the home server keeps the Zero Limit welcome.
 
-The bot needs **Move Members** for temporary voice channels (Administrator covers it). The `GuildVoiceStates` intent is used; it is not privileged, nothing to enable in the Developer Portal.
+When a server's setup (`DATA_DIR/guild-setups/<guildId>.json`) has `bindings.memberRoleId`, every human who joins gets that role, after the rules screening if there is one. Members who joined while the bot was off get it at the next start.
+
+With `bindings.rulesReaction: { "channelId", "messageId", "emoji" }`, that role is only given to members who click this reaction under the rules. Hide the channels from `@everyone` and show them to the member role: the server opens with that click. Clicks made while the bot was off are caught up at the next start. It uses the `GuildMessageReactions` intent (not privileged).
+
+**Full server logs** (opt-in): with `bindings.logEverything: true`, the channel `bindings.logsChannelId` receives edited and deleted messages, voice activity, commands, and every action on channels, categories, roles, permissions and settings from Discord's audit log, with its author. Keep that channel private, it copies messages. It needs **View Audit Log** and the **Message Content** intent (Developer Portal > Bot); without that intent the bot still starts, but the text of messages is missing.
+
+The bot needs **Move Members** for temporary voice channels (Administrator covers it). The `GuildVoiceStates` intent is used; it is not privileged.
 
 ### Native Discord features (work without the bot)
 Set at build time and kept by Discord itself, so they keep working on structure-only servers, after the hand-over and with the bot offline. They are not removed by `fonctions:non`.

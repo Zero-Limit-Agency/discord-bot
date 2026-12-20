@@ -4,6 +4,7 @@ const {
   ButtonBuilder,
   ButtonStyle,
   ChannelType,
+  EmbedBuilder,
   MessageFlags,
   PermissionFlagsBits,
 } = require('discord.js');
@@ -22,13 +23,23 @@ const tell = (interaction, key, values) => t(resolveMemberLanguage(interaction),
  * Private support tickets opened from a panel button. Each ticket is a text
  * channel only the member, the staff roles and the bot can see.
  * The owner is stored in the channel topic so nothing else needs saving.
- * Closing asks for a confirmation, then posts a transcript in the staff logs
- * channel before deleting the ticket.
+ * Closing asks for a confirmation, then sends a transcript to the staff
+ * (bindings.transcriptsChannelId, else the logs channel) and to the member in
+ * private, before deleting the ticket.
+ * Tickets opened from a panel with "premium": true are named apart everywhere:
+ * channel, titles, logs and transcript.
+ * The private copy has five buttons to rate the help; the rating is added to the
+ * staff copy of the transcript.
  */
 
 const TICKET_CLOSE_ID = 'ticket:close';
 const TICKET_CLOSE_CONFIRM_ID = 'ticket:close-confirm';
+const TICKET_RATE_PREFIX = 'ticket:rate:';
+const MAX_RATING = 5;
 const OWNER_MARKER = 'ticket-owner:';
+const PREMIUM_CHANNEL_PREFIX = 'premium-';
+const PREMIUM_MARKER = 'ticket-type:premium';
+const PREMIUM_COLOR = 0xb4ec51;
 const CLOSE_DELAY_MS = 5000;
 const TRANSCRIPT_MESSAGE_LIMIT = 500;
 
@@ -52,6 +63,14 @@ const getTicketNumber = (channel) => {
   return match ? match[1] : null;
 };
 
+// Kept in the topic, so renaming the channel does not turn it into a normal ticket.
+const isPremiumTicket = (channel) => String(channel?.topic || '').includes(PREMIUM_MARKER);
+
+const ticketFileName = (number, premium) => `${premium ? PREMIUM_CHANNEL_PREFIX : ''}ticket-${number}`;
+
+// "🔒 Ticket #0001 closed" becomes "💎 Premium Ticket #0001 closed", in any language.
+const ticketTitle = (title, premium) => (premium ? `💎 Premium ${title.replace(/^[^\p{L}]+/u, '')}` : title);
+
 const findOpenTicket = (guild, userId, categoryId) => guild.channels.cache.find((channel) => (
   channel.type === ChannelType.GuildText
   && (!categoryId || channel.parentId === categoryId)
@@ -67,19 +86,64 @@ const nextTicketNumber = (guildId) => {
   return record ? record.ticketCounter : Date.now() % 10000;
 };
 
-const ticketEmbed = (guild) => createGuildEmbed(guild).setTimestamp();
+const ticketEmbed = (guild, premium = false) => {
+  const embed = createGuildEmbed(guild).setTimestamp();
+  return premium ? embed.setColor(PREMIUM_COLOR) : embed;
+};
 
-const logToStaff = async (guild, payload) => {
-  const logsChannelId = getGuildBinding(guild.id, 'logsChannelId');
+const getBoundChannel = (guild, key) => guild.channels.cache.get(getGuildBinding(guild.id, key)) || null;
 
-  if (!logsChannelId) {
-    return;
-  }
-
-  const channel = guild.channels.cache.get(logsChannelId);
-  await channel?.send?.({ ...payload, allowedMentions: { parse: [] } }).catch((error) => {
+const postToStaff = async (guild, channel, payload) => {
+  try {
+    return await channel?.send?.({ ...payload, allowedMentions: { parse: [] } }) || null;
+  } catch (error) {
     logger.warn('Ticket log could not be posted', { guildId: guild.id, error: error.message });
-  });
+    return null;
+  }
+};
+
+const logToStaff = (guild, payload) => postToStaff(guild, getBoundChannel(guild, 'logsChannelId'), payload);
+
+// The staff copy is found again from the button itself: nothing to save.
+const ratingButtons = (guild, staffChannel, staffMessage) => new ActionRowBuilder().addComponents(
+  Array.from({ length: MAX_RATING }, (_, index) => new ButtonBuilder()
+    .setCustomId(`${TICKET_RATE_PREFIX}${guild.id}:${staffChannel.id}:${staffMessage.id}:${index + 1}`)
+    .setLabel(String(index + 1))
+    .setEmoji('⭐')
+    .setStyle(ButtonStyle.Secondary)),
+);
+
+/** Click on a rating button, in the private messages of the ticket owner. */
+const rateTicket = async (interaction) => {
+  const [guildId, channelId, messageId, value] = interaction.customId.slice(TICKET_RATE_PREFIX.length).split(':');
+  const rating = Number(value);
+  const guild = interaction.client.guilds.cache.get(guildId);
+  const language = resolveGuildLanguage(guild);
+
+  // Answered first, without the buttons: a ticket is rated once.
+  await interaction.update({ content: `${t(language, 'ticket.rateThanks')} ${'⭐'.repeat(rating)}`, components: [] });
+
+  try {
+    const staffMessage = await guild.channels.cache.get(channelId).messages.fetch(messageId);
+    const embed = EmbedBuilder.from(staffMessage.embeds[0])
+      .addFields({ name: t(language, 'ticket.rating'), value: `${'⭐'.repeat(rating)} (${rating}/${MAX_RATING})`, inline: true });
+    await staffMessage.edit({ embeds: [embed] });
+    logger.info('Ticket rated', { guildId, userId: interaction.user.id, rating });
+  } catch (error) {
+    logger.warn('Ticket rating could not be saved', { guildId, userId: interaction.user.id, rating, error: error.message });
+  }
+};
+
+/** Sends the transcript to the member who opened the ticket. */
+const sendTranscriptToOwner = async (guild, ownerId, payload) => {
+  try {
+    const owner = await guild.client.users.fetch(ownerId);
+    await owner.send(payload);
+    logger.info('Ticket transcript sent to its owner', { guildId: guild.id, userId: ownerId });
+  } catch (error) {
+    // Closed DMs or a member who left: the staff copy is enough.
+    logger.warn('Ticket transcript could not be sent to its owner', { guildId: guild.id, userId: ownerId, error: error.message });
+  }
 };
 
 const formatTranscriptLine = (message, language = 'fr') => {
@@ -146,14 +210,15 @@ const openTicket = async (interaction) => {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const number = String(nextTicketNumber(guild.id)).padStart(4, '0');
+  const premium = panel.premium === true;
   const staffRoleIds = getStaffRoleIds(guild.id).filter((roleId) => guild.roles.cache.has(roleId));
 
   try {
     const channel = await guild.channels.create({
-      name: `ticket-${number}`,
+      name: ticketFileName(number, premium),
       type: ChannelType.GuildText,
       parent: categoryId || undefined,
-      topic: `${say(guild, 'ticket.topic', { user: interaction.user.tag })} · ${OWNER_MARKER}${interaction.user.id}`,
+      topic: `${say(guild, 'ticket.topic', { user: interaction.user.tag })} · ${OWNER_MARKER}${interaction.user.id}${premium ? ` · ${PREMIUM_MARKER}` : ''}`,
       permissionOverwrites: [
         { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
         { id: interaction.user.id, allow: memberPermissions },
@@ -172,8 +237,8 @@ const openTicket = async (interaction) => {
     await channel.send({
       content: `${interaction.user}${staffRoleIds.length ? ` · ${staffRoleIds.map((roleId) => `<@&${roleId}>`).join(' ')}` : ''}`,
       embeds: [
-        ticketEmbed(guild)
-          .setTitle(`🎫 Ticket #${number}`)
+        ticketEmbed(guild, premium)
+          .setTitle(ticketTitle(`🎫 Ticket #${number}`, premium))
           .setDescription([
             say(guild, 'ticket.greeting', { user: `${interaction.user}` }),
             say(guild, 'ticket.explain'),
@@ -197,8 +262,8 @@ const openTicket = async (interaction) => {
     await interaction.editReply({ content: tell(interaction, 'ticket.opened', { channel: `${channel}` }) });
     await logToStaff(guild, {
       embeds: [
-        ticketEmbed(guild)
-          .setTitle(say(guild, 'ticket.logOpened', { n: number }))
+        ticketEmbed(guild, premium)
+          .setTitle(ticketTitle(say(guild, 'ticket.logOpened', { n: number }), premium))
           .addFields(
             { name: say(guild, 'ticket.member'), value: `${interaction.user} (${interaction.user.tag})`, inline: true },
             { name: say(guild, 'ticket.channel'), value: `${channel}`, inline: true },
@@ -271,6 +336,7 @@ const confirmCloseTicket = async (interaction) => {
   const guild = interaction.guild;
   const ownerId = getOwnerId(channel);
   const number = getTicketNumber(channel) || channel.name;
+  const premium = isPremiumTicket(channel);
   closingChannels.add(channel.id);
 
   const language = resolveGuildLanguage(guild);
@@ -279,24 +345,40 @@ const confirmCloseTicket = async (interaction) => {
   try {
     const lines = await buildTranscript(channel, language);
     const header = [
-      t(language, 'ticket.transcriptTitle', { n: number, server: guild.name }),
+      `${premium ? '[PREMIUM] ' : ''}${t(language, 'ticket.transcriptTitle', { n: number, server: guild.name })}`,
       `${t(language, 'ticket.openedBy')} : ${ownerId} · ${t(language, 'ticket.closedBy')} : ${interaction.user.tag} (${interaction.user.id})`,
       `${t(language, 'ticket.closedAt')} : ${new Date().toISOString()}`,
       '',
     ];
-    await logToStaff(guild, {
+    const transcript = Buffer.from([...header, ...lines].join('\n'), 'utf8');
+    const transcriptFile = () => new AttachmentBuilder(transcript, { name: `${ticketFileName(number, premium)}.txt` });
+
+    // Staff copy: the transcripts channel when there is one, else the logs.
+    const staffChannel = getBoundChannel(guild, 'transcriptsChannelId') || getBoundChannel(guild, 'logsChannelId');
+    const staffMessage = await postToStaff(guild, staffChannel, {
       embeds: [
-        ticketEmbed(guild)
-          .setTitle(t(language, 'ticket.logClosed', { n: number }))
+        ticketEmbed(guild, premium)
+          .setTitle(ticketTitle(t(language, 'ticket.logClosed', { n: number }), premium))
           .addFields(
             { name: t(language, 'ticket.openedBy'), value: `<@${ownerId}>`, inline: true },
             { name: t(language, 'ticket.closedBy'), value: `${interaction.user}`, inline: true },
             { name: t(language, 'ticket.messages'), value: String(lines.length), inline: true },
           ),
       ],
-      files: [
-        new AttachmentBuilder(Buffer.from([...header, ...lines].join('\n'), 'utf8'), { name: `ticket-${number}.txt` }),
+      files: [transcriptFile()],
+    });
+    await sendTranscriptToOwner(guild, ownerId, {
+      embeds: [
+        ticketEmbed(guild, premium)
+          .setTitle(ticketTitle(t(language, 'ticket.logClosed', { n: number }), premium))
+          .setDescription([
+            t(language, 'ticket.dmTranscript', { server: resolveGuildBranding(guild).name }),
+            staffMessage ? t(language, 'ticket.rateQuestion') : null,
+          ].filter(Boolean).join('\n\n'))
+          .setFooter({ text: resolveGuildBranding(guild).footer }),
       ],
+      files: [transcriptFile()],
+      components: staffMessage ? [ratingButtons(guild, staffChannel, staffMessage)] : [],
     });
   } catch (error) {
     logger.warn('Ticket transcript failed', { guildId: guild.id, channelId: channel.id, error: error.message });
@@ -316,9 +398,11 @@ const confirmCloseTicket = async (interaction) => {
 module.exports = {
   TICKET_CLOSE_CONFIRM_ID,
   TICKET_CLOSE_ID,
+  TICKET_RATE_PREFIX,
   buildTranscript,
   closeTicket,
   confirmCloseTicket,
   getOwnerId,
   openTicket,
+  rateTicket,
 };
