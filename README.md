@@ -314,3 +314,11 @@ Runs syntax checks and every offline verification script (template fixtures, exe
 - Servers listed in `PROTECTED_GUILD_IDS` are always refused.
 - During maintenance, the maintenance channel is kept, no `#général` is created and the report is sent privately.
 
+### Polls: `/sondage`
+
+`/sondage question:<text> choix:<A ; B ; C> [duree:<hours>] [multiple:True] [salon:#channel] [mention:@role]` posts a native Discord poll. Discord counts the votes and shows the results, so the poll keeps running while the bot is offline; nothing is stored by the bot.
+
+- 2 to 10 choices separated by `;` (or `|`, or new lines), 55 characters each; a leading emoji becomes the choice's emoji (`🔥 Valorant`).
+- Duration 1 to 768 hours (32 days), 24 by default.
+- The bot needs "Send Polls" in the channel (and "Mention all roles" for a non-mentionable role).
+
