@@ -9,7 +9,8 @@ const { getGuildBinding, listGuildSetupIds } = require('./guildSetupStore');
  *
  * With bindings.memberGateRoleIds, the role waits until the member owns one of
  * these roles (for example a language picked in a role menu). When channels
- * are visible to the member role only, that choice opens the server.
+ * are visible to the member role only, that choice opens the server. Discord's
+ * onboarding can give both roles itself, so it also works with the bot off.
  */
 
 const REASON = 'Automatic member role';
@@ -21,6 +22,19 @@ const hasGateRole = (member, gate) => gate.some((id) => member.roles.cache.has(i
 const justPassedGate = (oldMember, newMember) => {
   const gate = getGateRoleIds(newMember.guild.id);
   return gate.length > 0 && hasGateRole(newMember, gate) && (oldMember.partial || !hasGateRole(oldMember, gate));
+};
+
+/**
+ * When onboarding answers give a language and the member role together, taking
+ * one language back can remove the member role too. A role removed alone by the
+ * staff is not concerned.
+ */
+const lostMemberRoleWithGate = (oldMember, newMember) => {
+  const gate = getGateRoleIds(newMember.guild.id);
+  const roleId = getGuildBinding(newMember.guild.id, 'memberRoleId');
+  return !oldMember.partial && gate.length > 0
+    && oldMember.roles.cache.has(roleId) && !newMember.roles.cache.has(roleId)
+    && gate.some((id) => oldMember.roles.cache.has(id) && !newMember.roles.cache.has(id));
 };
 
 const giveMemberRole = async (member) => {
@@ -84,4 +98,5 @@ module.exports = {
   catchUpMemberRoles,
   giveMemberRole,
   justPassedGate,
+  lostMemberRoleWithGate,
 };

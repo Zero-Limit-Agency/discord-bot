@@ -1029,6 +1029,14 @@ const main = async () => {
     await memberUpdate.execute(makeMember('2', ['en']), sanctioned);
     assert(!sanctioned.roles.cache.has(role.id), 'role given back on an unrelated update');
 
+    // Unticking a language in the onboarding took the member role away too.
+    const unticked = makeMember('5', ['en']);
+    await memberUpdate.execute(makeMember('5', ['en', 'fr', role.id]), unticked);
+    assert(unticked.roles.cache.has(role.id), 'role not given back after unticking one language');
+    const punished = makeMember('6', ['en']);
+    await memberUpdate.execute(makeMember('6', ['en', role.id]), punished);
+    assert(!punished.roles.cache.has(role.id), 'role removed by the staff was given back');
+
     const late = makeMember('3', ['fr']);
     const undecided = makeMember('4');
     guild.members.fetch = async () => new Map([['3', late], ['4', undecided]]);
@@ -1055,17 +1063,15 @@ const main = async () => {
     saveGuildSetup({ guildId: guild.id, templateName: 'x', runtimeRefs: {} });
     setBindings({ logsChannelId: logsChannel.id });
     const user = { id: '42', username: 'nova' };
-    const member = { id: '42', guild, user, roles: { cache: new Map([['r', { id: 'r', name: 'VIP' }]]) } };
+    const member = { id: '42', guild, user };
     const message = (content, extra = {}) => ({ guild, channelId: 'c', author: user, content, url: 'https://discord.com/x', attachments: new Map(), ...extra });
     const sent = () => logsChannel.sent.flatMap((payload) => payload.embeds);
 
-    logs.logMemberJoin(member);
+    logs.logMessageDelete(message('not logged'));
     await logs.flushServerLogs(guild);
     assert(!logsChannel.sent.length, 'logged without opting in');
 
     setBindings({ logEverything: true });
-    logs.logMemberJoin(member);
-    logs.logMemberLeave(member);
     logs.logMessageDelete(message('secret plan'));
     logs.logMessageDelete(message('bot panel', { author: { id: '1', username: 'robot', bot: true } }));
     logs.logMessageDelete({ guild, channelId: 'c', author: null, partial: true });
@@ -1086,11 +1092,18 @@ const main = async () => {
       action: AuditLogEvent.ChannelDelete, actionType: 'Delete', targetType: 'Channel', targetId: 'z', target: { id: 'z' }, executorId: '7',
       changes: [{ key: 'name', old: 'old-room' }, { key: 'nsfw', old: false }],
     }, guild);
+    const channelEntry = (action, actionType, type, changes) => logs.logAuditEntry({
+      action, actionType, targetType: 'Channel', targetId: 'k', target: { id: 'k', type }, executorId: '7', changes,
+    }, guild);
+    channelEntry(AuditLogEvent.ChannelUpdate, 'Update', ChannelType.GuildText, [{ key: 'name', old: 'a', new: 'b' }]);
+    channelEntry(AuditLogEvent.ChannelUpdate, 'Update', ChannelType.GuildCategory, [{ key: 'name', old: 'c', new: 'd' }]);
+    channelEntry(AuditLogEvent.ChannelDelete, 'Delete', undefined, [{ key: 'name', old: 'OLD' }, { key: 'type', old: ChannelType.GuildCategory }]);
+    logs.logAuditEntry({ action: AuditLogEvent.RoleUpdate, actionType: 'Update', targetType: 'Role', targetId: 'r', executorId: '7', changes: [{ key: 'color', old: 0, new: 255 }] }, guild);
     await logs.flushServerLogs(guild);
 
     const text = JSON.stringify(sent().map((embed) => embed.toJSON()));
-    assert(sent().length === 11, `${sent().length} entries: ${sent().map((embed) => embed.data.title).join(' | ')}`);
-    for (const expected of ['secret plan', '**Before:** one', '**After:** two', 'Roles: VIP', '/status', 'Added: VIP', 'Reason: thanks', '+ViewChannel', 'For: VIP', '#old-room', 'sent before the bot started']) {
+    assert(sent().length === 13, `${sent().length} entries: ${sent().map((embed) => embed.data.title).join(' | ')}`);
+    for (const expected of ['secret plan', '**Before:** one', '**After:** two', 'Channel renamed', 'Category renamed', 'Category deleted', 'Role changed', '#0000ff', '/status', 'Added: VIP', 'Reason: thanks', '+ViewChannel', 'For: VIP', '#old-room', 'sent before the bot started']) {
       assert(text.includes(expected), `missing in the logs: ${expected}`);
     }
     for (const unwanted of ['bot panel', 'same text', 'undefined']) {

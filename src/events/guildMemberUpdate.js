@@ -1,4 +1,4 @@
-const { giveMemberRole, justPassedGate } = require('../services/memberRoleService');
+const { giveMemberRole, justPassedGate, lostMemberRoleWithGate } = require('../services/memberRoleService');
 const { logMemberUpdate } = require('../services/serverLogService');
 
 module.exports = {
@@ -7,8 +7,10 @@ module.exports = {
     logMemberUpdate(oldMember, newMember);
 
     // Only when the member has just accepted the server rules or picked the
-    // first role that opens the server.
-    if ((oldMember.pending && !newMember.pending) || justPassedGate(oldMember, newMember)) {
+    // first role that opens the server, or lost it by unticking one of them.
+    if ((oldMember.pending && !newMember.pending)
+      || justPassedGate(oldMember, newMember)
+      || lostMemberRoleWithGate(oldMember, newMember)) {
       await giveMemberRole(newMember);
     }
   },

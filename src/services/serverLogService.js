@@ -1,4 +1,4 @@
-const { AuditLogEvent, EmbedBuilder, PermissionsBitField, embedLength } = require('discord.js');
+const { AuditLogEvent, ChannelType, EmbedBuilder, PermissionsBitField, embedLength } = require('discord.js');
 const logger = require('../utils/logger');
 const { getGuildBinding } = require('./guildSetupStore');
 
@@ -8,8 +8,8 @@ const { getGuildBinding } = require('./guildSetupStore');
  * because it copies edited and deleted messages.
  *
  * Staff actions (channels, roles, bans, settings...) come from Discord's audit
- * log, which also names who did them. Arrivals, departures, messages, voice
- * and commands come from the events. Entries are grouped for a moment before
+ * log, which also names who did them. Messages, voice and commands come from
+ * the events. Arrivals and departures are left out on purpose. Entries are grouped for a moment before
  * being sent, so a burst does not hit the rate limits.
  */
 
@@ -102,34 +102,10 @@ const safely = (label, fn) => (...args) => {
 
 // --- Members -------------------------------------------------------------
 
-const logMemberJoin = safely('join', (member) => logEvent(member.guild, 'create', '📥 Member joined', [
-  who(member.user),
-  member.user.createdTimestamp ? `Account created ${timestamp(member.user.createdTimestamp)}` : null,
-  `Members: ${member.guild.memberCount ?? '?'}`,
-]));
-
-const logMemberLeave = safely('leave', (member) => {
-  if (!isLogged(member.guild)) {
-    return;
-  }
-
-  const roles = [...member.roles.cache.values()].filter((role) => role.id !== member.guild.id).map((role) => role.name);
-  logEvent(member.guild, 'delete', '📤 Member left', [
-    who(member.user),
-    member.joinedTimestamp ? `Joined ${timestamp(member.joinedTimestamp)}` : null,
-    roles.length ? `Roles: ${roles.join(', ')}` : null,
-    `Members: ${member.guild.memberCount ?? '?'}`,
-  ]);
-});
-
 // Roles, nicknames and timeouts come from the audit log.
 const logMemberUpdate = safely('member update', (oldMember, newMember) => {
   if (!isLogged(newMember.guild) || oldMember.partial) {
     return;
-  }
-
-  if (oldMember.pending && !newMember.pending) {
-    logEvent(newMember.guild, 'info', '✅ Rules accepted', [who(newMember.user)]);
   }
 
   if (Boolean(oldMember.premiumSinceTimestamp) !== Boolean(newMember.premiumSinceTimestamp)) {
@@ -255,6 +231,17 @@ const AUDIT_TITLES = {
   [AuditLogEvent.ChannelCreate]: '➕ Channel created',
   [AuditLogEvent.ChannelUpdate]: '🛠️ Channel changed',
   [AuditLogEvent.ChannelDelete]: '➖ Channel deleted',
+  [AuditLogEvent.RoleCreate]: '➕ Role created',
+  [AuditLogEvent.RoleUpdate]: '🛠️ Role changed',
+  [AuditLogEvent.RoleDelete]: '➖ Role deleted',
+  [AuditLogEvent.ThreadCreate]: '➕ Thread created',
+  [AuditLogEvent.ThreadUpdate]: '🛠️ Thread changed',
+  [AuditLogEvent.ThreadDelete]: '➖ Thread deleted',
+  [AuditLogEvent.InviteCreate]: '🔗 Invite created',
+  [AuditLogEvent.InviteDelete]: '🔗 Invite deleted',
+  [AuditLogEvent.WebhookCreate]: '🪝 Webhook created',
+  [AuditLogEvent.WebhookUpdate]: '🪝 Webhook changed',
+  [AuditLogEvent.WebhookDelete]: '🪝 Webhook deleted',
   [AuditLogEvent.ChannelOverwriteCreate]: '🔐 Channel permissions added',
   [AuditLogEvent.ChannelOverwriteUpdate]: '🔐 Channel permissions changed',
   [AuditLogEvent.ChannelOverwriteDelete]: '🔐 Channel permissions removed',
@@ -275,8 +262,23 @@ const CHANNEL_TARGETS = new Set(['Channel', 'Thread', 'StageInstance']);
 const PERMISSION_KEYS = new Set(['permissions', 'allow', 'deny']);
 const HIDDEN_KEYS = new Set(['id', 'guild_id', 'flags', 'allow_new', 'deny_new', 'permissions_new']);
 
-const auditTitle = (action) => AUDIT_TITLES[action]
-  || `📋 ${String(AuditLogEvent[action] || `Action ${action}`).replace(/([a-z])([A-Z])/g, '$1 $2')}`;
+// "Channel changed" says "Category renamed" when that is what happened.
+const auditTitle = (entry) => {
+  const { action, actionType, target } = entry;
+  const changes = entry.changes || [];
+  const find = (key) => changes.find((change) => change.key === key);
+  let title = AUDIT_TITLES[action]
+    || `📋 ${String(AuditLogEvent[action] || `Action ${action}`).replace(/([a-z])([A-Z])/g, '$1 $2')}`;
+
+  if (actionType === 'Update' && find('name') && title.endsWith(' changed')) {
+    title = title.replace('🛠️', '✏️').replace(/ changed$/, ' renamed');
+  }
+
+  const type = target?.type ?? find('type')?.new ?? find('type')?.old;
+  return CHANNEL_TARGETS.has(entry.targetType) && type === ChannelType.GuildCategory
+    ? title.replace('Channel', 'Category')
+    : title;
+};
 
 const permissionNames = (bits) => new PermissionsBitField(BigInt(bits || 0)).toArray();
 
@@ -391,7 +393,7 @@ const logAuditEntry = safely('audit', (entry, guild) => {
   }
 
   const target = describeTarget(entry);
-  logEvent(guild, AUDIT_KINDS[entry.actionType] || 'info', auditTitle(entry.action), [
+  logEvent(guild, AUDIT_KINDS[entry.actionType] || 'info', auditTitle(entry), [
     target ? `Target: ${target}` : null,
     entry.executorId ? `By: <@${entry.executorId}>` : null,
     describeExtra(entry.extra),
@@ -404,8 +406,6 @@ module.exports = {
   flushServerLogs,
   logAuditEntry,
   logCommand,
-  logMemberJoin,
-  logMemberLeave,
   logMemberUpdate,
   logMessageBulkDelete,
   logMessageDelete,
