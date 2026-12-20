@@ -50,7 +50,7 @@ Tu reprends le suivi du bot Discord **Zero Limit**. Une autre session Claude Cod
 - **`/server status`** : ce qui a été construit (date en français).
 - **`/build prompt:`** : génère un brouillon de template avec l'IA (pipeline d'agents : architecte, contenu, planificateur de fonctions, évaluateur de qualité). Les brouillons apparaissent dans `/server templates`.
 - **Profils par serveur :** chaque serveur a son propre nom, sa couleur, son pied d'embed, son logo, son message de bienvenue, son site surveillé et sa langue. Le contenu s'adapte à chaque client, pas « Zero Limit » partout.
-- **`/config`** (`voir / couleur / nom / pied / logo / bienvenue / site / langue / reinitialiser`) règle ce profil. Les panneaux déjà postés sont mis à jour.
+- **`/config`** (`voir / couleur / nom / pied / logo / profil / bienvenue / site / langue / reinitialiser`) règle ce profil (`profil` = nom, icône et bannière du bot lui-même sur le serveur, gardés par Discord). Les panneaux déjà postés sont mis à jour.
 - **Multi-serveurs :** un seul bot pour tous les clients. Seul le serveur « maison » (`GUILD_ID`) garde les posts Zero Limit (`/rules-post`, `/how-to-use-post`, `/links-post`) et l'accueil Zero Limit.
 
 ### Multilingue

@@ -13,6 +13,7 @@ const {
   updateGuildProfile,
 } = require('../services/guildProfileStore');
 const { resolveGuildBranding } = require('../services/guildBranding');
+const { MAX_NAME_LENGTH, updateBotIdentity, validateImageAttachment } = require('../services/botIdentityService');
 const { getThemeColor, listColorThemes, normalizeThemeName } = require('../services/colorThemes');
 const { readGuildSetup } = require('../services/guildSetupStore');
 const { refreshFeaturePanels } = require('../services/featurePanels');
@@ -127,6 +128,73 @@ const handleLogo = async (interaction, notes) => {
     return { ...draft, branding };
   }, interaction.user.id);
   notes.push(url ? '🖼️ Logo mis à jour.' : '🖼️ Logo retiré : l\'icône du serveur est utilisée.');
+  return null;
+};
+
+/**
+ * Name, avatar and banner of the bot itself (member list, messages, profile).
+ */
+const handleBotProfile = async (interaction, notes) => {
+  const guild = interaction.guild;
+  const name = interaction.options.getString('nom')?.trim();
+  const image = interaction.options.getAttachment('icone');
+  const banner = interaction.options.getAttachment('banniere');
+  const useServerIcon = interaction.options.getBoolean('icone_du_serveur') === true;
+  const reset = interaction.options.getBoolean('par_defaut') === true;
+
+  if (reset && (name || image || banner || useServerIcon)) {
+    return 'Utilise `par_defaut` seul : il remet le nom, l\'icône et la bannière d\'origine du bot.';
+  }
+
+  if (image && useServerIcon) {
+    return 'Choisis soit une image, soit l\'icône du serveur.';
+  }
+
+  if (!reset && !name && !image && !banner && !useServerIcon) {
+    return 'Indique au moins un changement : nom, icone, icone_du_serveur, banniere ou par_defaut.';
+  }
+
+  const imageError = (image && validateImageAttachment(image, 'Icône'))
+    || (banner && validateImageAttachment(banner, 'Bannière'));
+
+  if (imageError) {
+    return imageError;
+  }
+
+  const changes = reset ? { name: null, avatar: null, banner: null } : {};
+
+  if (name) changes.name = name;
+  if (image) changes.avatar = image.url;
+  if (banner) changes.banner = banner.url;
+
+  if (useServerIcon) {
+    changes.avatar = guild.iconURL({ extension: 'png', size: 1024 });
+
+    if (!changes.avatar) {
+      return 'Ce serveur n\'a pas d\'icône.';
+    }
+  }
+
+  const result = await updateBotIdentity(guild, { ...changes, reason: `Bot profile changed by ${interaction.user.tag}` });
+
+  if (!result.ok) {
+    return result.error;
+  }
+
+  if (result.role) {
+    notes.push(result.role.ok
+      ? `🏷️ Rôle du bot renommé : ${result.role.name}.`
+      : `⚠️ Le rôle du bot n'a pas pu être renommé « ${result.role.name} ». Donne au bot un autre rôle placé plus haut avec « Gérer les rôles », ou renomme-le à la main.`);
+  }
+
+  if (reset) {
+    notes.push('🤖 Le bot a retrouvé son nom, son icône et sa bannière d\'origine sur ce serveur.');
+    return null;
+  }
+
+  if (name) notes.push(`🤖 Nom du bot sur ce serveur : ${name}.`);
+  if (changes.avatar) notes.push('🤖 Icône du bot changée sur ce serveur.');
+  if (changes.banner) notes.push('🤖 Bannière du bot changée sur ce serveur.');
   return null;
 };
 
@@ -266,6 +334,30 @@ module.exports = {
         .setDescription('Lien https de l\'image. Laisse vide pour revenir à l\'icône du serveur.')
         .setRequired(false)))
     .addSubcommand((subcommand) => subcommand
+      .setName('profil')
+      .setDescription('Nom, icône et bannière du bot lui-même, sur ce serveur uniquement.')
+      .addStringOption((option) => option
+        .setName('nom')
+        .setDescription('Nom du bot dans la liste des membres et sur ses messages.')
+        .setRequired(false)
+        .setMaxLength(MAX_NAME_LENGTH))
+      .addAttachmentOption((option) => option
+        .setName('icone')
+        .setDescription('Image à utiliser comme icône du bot (PNG, JPG, WEBP ou GIF).')
+        .setRequired(false))
+      .addBooleanOption((option) => option
+        .setName('icone_du_serveur')
+        .setDescription('Utiliser l\'icône du serveur comme icône du bot.')
+        .setRequired(false))
+      .addAttachmentOption((option) => option
+        .setName('banniere')
+        .setDescription('Image en haut du profil du bot (format large conseillé, ex : 680 x 240).')
+        .setRequired(false))
+      .addBooleanOption((option) => option
+        .setName('par_defaut')
+        .setDescription('Remettre le nom, l\'icône et la bannière d\'origine du bot.')
+        .setRequired(false)))
+    .addSubcommand((subcommand) => subcommand
       .setName('bienvenue')
       .setDescription('Message envoyé quand quelqu\'un rejoint le serveur.')
       .addStringOption((option) => option
@@ -341,6 +433,7 @@ module.exports = {
       nom: () => handleText(interaction, notes, 'name'),
       pied: () => handleText(interaction, notes, 'footer'),
       logo: () => handleLogo(interaction, notes),
+      profil: () => handleBotProfile(interaction, notes),
       bienvenue: () => handleWelcome(interaction, notes),
       site: () => handleSite(interaction, notes),
       langue: () => handleLanguage(interaction, notes),

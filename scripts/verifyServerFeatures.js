@@ -492,6 +492,95 @@ const main = async () => {
     assert(deleteGuildProfile(guild.id) && !readGuildProfile(guild.id), 'profile reset failed');
   });
 
+  await check('bot profile: /config profil changes the name and avatar of the bot on this server only', async () => {
+    const { guild } = createFakeGuild();
+    guild.id = '423456789012345678';
+    guild.name = 'Les Faucons';
+    guild.iconURL = () => 'https://cdn.example/server.png';
+    const edits = [];
+    let failure = null;
+    const botRole = {
+      id: 'bot-role',
+      name: 'Zero Limit Bot',
+      locked: false,
+      edit: async ({ name }) => {
+        if (botRole.locked) throw Object.assign(new Error('Missing Permissions'), { code: 50013 });
+        botRole.name = name;
+      },
+    };
+    guild.members.me.user = { username: 'Zero Limit Bot' };
+    guild.members.me.roles = { botRole };
+    guild.members.editMe = async (options) => {
+      if (failure) throw failure;
+      edits.push(options);
+    };
+
+    const run = async (values) => {
+      const replies = [];
+      await require('../src/commands/config').execute({
+        guild,
+        guildId: guild.id,
+        inGuild: () => true,
+        member: { permissions: allowAll },
+        user: { id: '42', tag: 'owner' },
+        options: {
+          getSubcommand: () => 'profil',
+          getString: (key) => values[key] ?? null,
+          getBoolean: (key) => values[key] ?? null,
+          getAttachment: (key) => values[key] ?? null,
+        },
+        deferReply: async () => {},
+        reply: async (payload) => replies.push(payload),
+        editReply: async (payload) => replies.push(payload),
+      });
+      return replies.at(-1);
+    };
+    const png = { url: 'https://cdn.example/icon.png', contentType: 'image/png', size: 1000 };
+
+    const done = await run({ nom: ' Faucons ', icone: png });
+    assert(done.embeds?.length === 1, JSON.stringify(done));
+    assert(edits[0].nick === 'Faucons' && edits[0].avatar === png.url, JSON.stringify(edits[0]));
+    assert(botRole.name === 'Faucons', `bot role ${botRole.name}`);
+
+    // Only what was asked changes.
+    await run({ nom: 'Faucons 2' });
+    assert(edits[1].nick === 'Faucons 2' && !('avatar' in edits[1]), JSON.stringify(edits[1]));
+    await run({ icone_du_serveur: true });
+    assert(edits[2].avatar === 'https://cdn.example/server.png' && !('nick' in edits[2]), JSON.stringify(edits[2]));
+    await run({ par_defaut: true });
+    assert(edits[3].nick === null && edits[3].avatar === null && edits[3].banner === null, JSON.stringify(edits[3]));
+    assert(botRole.name === 'Zero Limit Bot', `bot role after reset ${botRole.name}`);
+    await run({ banniere: png });
+    assert(edits[4].banner === png.url && !('nick' in edits[4]) && !('avatar' in edits[4]), JSON.stringify(edits[4]));
+
+    // Refused before calling Discord.
+    const refused = [
+      {},
+      { icone: png, icone_du_serveur: true },
+      { par_defaut: true, nom: 'X' },
+      { icone: { ...png, contentType: 'application/pdf' } },
+      { icone: { ...png, size: 9 * 1024 * 1024 } },
+      { par_defaut: true, banniere: png },
+      { banniere: { ...png, contentType: 'video/mp4' } },
+    ];
+    for (const values of refused) {
+      const reply = await run(values);
+      assert(reply.content && !reply.embeds, `accepted: ${JSON.stringify(values)}`);
+    }
+    guild.iconURL = () => null;
+    assert((await run({ icone_du_serveur: true })).content.includes('pas d\'icône'), 'missing server icon accepted');
+    assert(edits.length === 5, `${edits.length} edits`);
+
+    // A role the bot cannot rename is reported, the name change still counts.
+    botRole.locked = true;
+    const locked = await run({ nom: 'Faucons 3' });
+    assert(edits[5].nick === 'Faucons 3' && JSON.stringify(locked.embeds[0]).includes('pas pu être renommé'), JSON.stringify(locked));
+
+    failure = Object.assign(new Error('Invalid Form Body'), { code: 50035, rawError: { errors: { avatar: { _errors: [{ code: 'AVATAR_RATE_LIMIT' }] } } } });
+    assert((await run({ icone: png })).content.includes('quelques minutes'), 'rate limit not explained');
+    assert(!readGuildProfile(guild.id), 'bot profile leaked into the embed profile');
+  });
+
   await check('server update: a fresh build has no diff; style, AI edit, removal and manual deletions stay coherent', async () => {
     const { guild, calls } = createFakeGuild({ community: true });
     const prepared = await prepareServerSetup({ guild, templateSlug: 'communaute-esport', theme: 'violet' });

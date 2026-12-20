@@ -52,7 +52,7 @@ Environment variables always take priority over what the server builder saved.
 | `/server setup template: [style] [couleur] [reset] [rollback]` | Staff with Manage Server | Build the server (roles, categories, channels, permissions, messages, server settings) after a confirmation button. |
 | `/server modifier [demande] [template] [style] [couleur] [supprimer]` | Staff with Manage Server | Change a server the bot built: preview of what will be created, changed and removed, then a confirmation button. |
 | `/server status` | Staff | Show what was built on this server and which bot features are bound to it. |
-| `/config voir / couleur / nom / pied / logo / bienvenue / site / langue / reinitialiser` | Manage Server | This server's own name, color, footer, logo, welcome message, watched site and language. Panels already posted are updated. |
+| `/config voir / couleur / nom / pied / logo / profil / bienvenue / site / langue / reinitialiser` | Manage Server | This server's own name, color, footer, logo, welcome message, watched site and language. Panels already posted are updated. `profil` changes the bot's own name, avatar and banner on this server. |
 | `/build prompt: [file]` | Staff | Generate a draft template with AI from a request ("fais un Discord pour…"). Drafts appear in `/server templates`. |
 | `/youtube ajouter / retirer / liste / tester` | Manage Server | Post this server's chosen YouTube channels' new videos and Shorts in a channel, with an optional role ping. |
 | `/announce` | Staff | Post an announcement in this server's colors. |
@@ -103,6 +103,7 @@ AI drafts from `/build` are saved in `templates/drafts/`. After the AI answers, 
 
 ### One bot, many servers
 - `/config` sets each server's own name, color (hex or theme: bleu, rouge, violet, vert, orange, rose, turquoise, or, sombre), footer, logo, welcome title/message/banner and the site watched by its status channel. Changing the color can also recolor the roles built by the bot.
+- `/config profil` changes the bot itself as a member of that server: `nom`, `icone` (uploaded image) or `icone_du_serveur:True`, and `banniere` (uploaded image). `par_defaut:True` restores the bot's global name, avatar and banner. The bot's automatic role is renamed with it when the bot has another role above that one. The account tag (`Name#1234`) is global and cannot change per server. Discord keeps these per server, so `/config reinitialiser` does not touch them.
 - A theme chosen at `/server setup couleur:` colors the roles, panels, welcome and tickets of that server.
 - New servers get the commands automatically when the bot starts or joins them (`AUTO_REGISTER_COMMANDS`). Alternatively, register them globally: `npm run register-commands -- --global` (your home server keeps its home-only commands). Add `--dry-run` to see what would be registered without calling Discord. Global commands can take up to an hour to appear and only work in servers, never in DMs.
 - Step-by-step live test checklist (French): `docs/TEST-LIVE.md`.
