@@ -802,6 +802,24 @@ const main = async () => {
 
     await confirmCloseTicket(closer);
     assert(closeReplies[closeReplies.length - 1].content.includes('déjà'), 'ticket closed twice');
+
+    // A Premium panel names its tickets apart, from the channel to the transcript.
+    assert(transcriptsChannel.sent[0].files[0].name === 'ticket-0002.txt', 'normal transcript renamed');
+    updateGuildSetup(guild.id, (setup) => ({
+      ...setup,
+      features: { ...setup.features, ticketPanels: [...setup.features.ticketPanels, { ...panel, channelId: 'premium-panel', premium: true }] },
+    }));
+    const premiumUser = { id: '666000666000666000', tag: 'abonne', toString: () => '<@666>' };
+    await openTicket({ ...interaction, channelId: 'premium-panel', user: premiumUser });
+    const premiumCall = calls.filter((call) => call.op === 'createChannel').at(-1);
+    assert(/^premium-ticket-\d{4}$/.test(premiumCall.options.name), premiumCall.options.name);
+    assert(getOwnerId({ topic: premiumCall.options.topic }) === premiumUser.id, 'premium ticket owner lost');
+    const premiumChannel = { ...ticketChannel, id: 'premium-ticket', name: premiumCall.options.name, topic: premiumCall.options.topic, delete: async () => {} };
+    await confirmCloseTicket({ ...closer, user: premiumUser, channel: premiumChannel });
+    const premiumTranscript = transcriptsChannel.sent.at(-1);
+    assert(premiumTranscript.files[0].name === `${premiumCall.options.name}.txt`, premiumTranscript.files[0].name);
+    assert(premiumTranscript.embeds[0].data.title.startsWith('💎 Premium Ticket #'), premiumTranscript.embeds[0].data.title);
+    assert(premiumTranscript.files[0].attachment.toString('utf8').startsWith('[PREMIUM] '), 'premium transcript header');
   });
 
   await check('temporary voice: joining the hub creates a channel, leaving it empty deletes it', async () => {

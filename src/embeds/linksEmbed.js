@@ -12,6 +12,7 @@ const createLinksEmbeds = () => [
     { name: '\u{1F310} Zero Limit', value: '[zerolimit.agency](https://zerolimit.agency)' },
     { name: '\u{1F916} Zero Limit Bot', value: '[bot.zerolimit.agency](https://bot.zerolimit.agency)' },
     { name: '\u{1F4FA} Zero Limit TV', value: '[tv.zerolimit.agency](https://tv.zerolimit.agency)' },
+    { name: '\u{1F4CA} Zero Limit Status', value: '[status.zerolimit.agency](https://status.zerolimit.agency)\nLive status of every Zero Limit service.' },
   ),
   createBaseEmbed('SOCIALS', 'Follow Zero Limit to stay updated.').addFields(
     { name: '\u{1D54F} Zero Limit', value: '[@ZeroLimitDev](https://x.com/ZeroLimitDev)' },
