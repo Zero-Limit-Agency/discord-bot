@@ -22,8 +22,9 @@ const tell = (interaction, key, values) => t(resolveMemberLanguage(interaction),
  * Private support tickets opened from a panel button. Each ticket is a text
  * channel only the member, the staff roles and the bot can see.
  * The owner is stored in the channel topic so nothing else needs saving.
- * Closing asks for a confirmation, then posts a transcript in the staff logs
- * channel before deleting the ticket.
+ * Closing asks for a confirmation, then sends a transcript to the staff
+ * (bindings.transcriptsChannelId, else the logs channel) and to the member in
+ * private, before deleting the ticket.
  */
 
 const TICKET_CLOSE_ID = 'ticket:close';
@@ -69,17 +70,26 @@ const nextTicketNumber = (guildId) => {
 
 const ticketEmbed = (guild) => createGuildEmbed(guild).setTimestamp();
 
-const logToStaff = async (guild, payload) => {
-  const logsChannelId = getGuildBinding(guild.id, 'logsChannelId');
+const getBoundChannel = (guild, key) => guild.channels.cache.get(getGuildBinding(guild.id, key)) || null;
 
-  if (!logsChannelId) {
-    return;
-  }
-
-  const channel = guild.channels.cache.get(logsChannelId);
+const postToStaff = async (guild, channel, payload) => {
   await channel?.send?.({ ...payload, allowedMentions: { parse: [] } }).catch((error) => {
     logger.warn('Ticket log could not be posted', { guildId: guild.id, error: error.message });
   });
+};
+
+const logToStaff = (guild, payload) => postToStaff(guild, getBoundChannel(guild, 'logsChannelId'), payload);
+
+/** Sends the transcript to the member who opened the ticket. */
+const sendTranscriptToOwner = async (guild, ownerId, payload) => {
+  try {
+    const owner = await guild.client.users.fetch(ownerId);
+    await owner.send(payload);
+    logger.info('Ticket transcript sent to its owner', { guildId: guild.id, userId: ownerId });
+  } catch (error) {
+    // Closed DMs or a member who left: the staff copy is enough.
+    logger.warn('Ticket transcript could not be sent to its owner', { guildId: guild.id, userId: ownerId, error: error.message });
+  }
 };
 
 const formatTranscriptLine = (message, language = 'fr') => {
@@ -284,7 +294,11 @@ const confirmCloseTicket = async (interaction) => {
       `${t(language, 'ticket.closedAt')} : ${new Date().toISOString()}`,
       '',
     ];
-    await logToStaff(guild, {
+    const transcript = Buffer.from([...header, ...lines].join('\n'), 'utf8');
+    const transcriptFile = () => new AttachmentBuilder(transcript, { name: `ticket-${number}.txt` });
+
+    // Staff copy: the transcripts channel when there is one, else the logs.
+    await postToStaff(guild, getBoundChannel(guild, 'transcriptsChannelId') || getBoundChannel(guild, 'logsChannelId'), {
       embeds: [
         ticketEmbed(guild)
           .setTitle(t(language, 'ticket.logClosed', { n: number }))
@@ -294,9 +308,16 @@ const confirmCloseTicket = async (interaction) => {
             { name: t(language, 'ticket.messages'), value: String(lines.length), inline: true },
           ),
       ],
-      files: [
-        new AttachmentBuilder(Buffer.from([...header, ...lines].join('\n'), 'utf8'), { name: `ticket-${number}.txt` }),
+      files: [transcriptFile()],
+    });
+    await sendTranscriptToOwner(guild, ownerId, {
+      embeds: [
+        ticketEmbed(guild)
+          .setTitle(t(language, 'ticket.logClosed', { n: number }))
+          .setDescription(t(language, 'ticket.dmTranscript', { server: resolveGuildBranding(guild).name }))
+          .setFooter({ text: resolveGuildBranding(guild).footer }),
       ],
+      files: [transcriptFile()],
     });
   } catch (error) {
     logger.warn('Ticket transcript failed', { guildId: guild.id, channelId: channel.id, error: error.message });

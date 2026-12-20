@@ -8,32 +8,20 @@ const createBaseEmbed = (title, description) => new EmbedBuilder()
   .setFooter({ text: config.branding.name });
 
 const createLinksEmbeds = () => [
-  createBaseEmbed(
-    'OFFICIAL LINKS',
-    [
-      'Use this channel to find the main Zero Limit links, official platforms and community access points.',
-      '',
-      'Everything important is listed below so you can quickly access the website, socials and official pages.',
-    ].join('\n'),
-  ).addFields(
-    { name: '\u{1F310} Website', value: '[zerolimit.agency](https://zerolimit.agency)' },
-    { name: '\u{1F517} Konect', value: '[konect.gg/zerolimit](https://konect.gg/zerolimit)' },
+  createBaseEmbed('WEBSITES', 'The official Zero Limit websites.').addFields(
+    { name: '\u{1F310} Zero Limit', value: '[zerolimit.agency](https://zerolimit.agency)' },
+    { name: '\u{1F916} Zero Limit Bot', value: '[bot.zerolimit.agency](https://bot.zerolimit.agency)' },
+    { name: '\u{1F4FA} Zero Limit TV', value: '[tv.zerolimit.agency](https://tv.zerolimit.agency)' },
   ),
-  createBaseEmbed(
-    'SOCIALS',
-    [
-      'Follow Zero Limit across our public platforms to stay updated with content, announcements and new releases.',
-    ].join('\n'),
-  ).addFields(
-    { name: '\u{1D54F} X / Twitter', value: '[@z0agency](https://x.com/z0agency)' },
-    { name: '\u{1F3B5} TikTok', value: '[@z0agency](https://tiktok.com/@z0agency)' },
+  createBaseEmbed('SOCIALS', 'Follow Zero Limit to stay updated.').addFields(
+    { name: '\u{1D54F} Zero Limit', value: '[@ZeroLimitDev](https://x.com/ZeroLimitDev)' },
+    { name: '\u{1D54F} Zero Limit TV', value: '[@Z0LimitTV](https://x.com/Z0LimitTV)' },
+    { name: '\u{1F3B5} TikTok', value: '[@ZeroLimitTV](https://tiktok.com/@ZeroLimitTV)' },
   ),
-  createBaseEmbed(
-    'DISCORD',
-    [
-      'Join the official Zero Limit community server and stay connected with announcements, support and discussions.',
-    ].join('\n'),
-  ).addFields(
+  createBaseEmbed('FOUNDER', 'The founder of Zero Limit.').addFields(
+    { name: '\u{1D54F} X / Twitter', value: '[@nfr33z3r](https://x.com/nfr33z3r)' },
+  ),
+  createBaseEmbed('DISCORD', 'Invite a friend to the server.').addFields(
     { name: '\u{1F4AC} Discord Invite', value: '[Join the Discord](https://discord.gg/bHyFWm6tnt)' },
   ),
 ];

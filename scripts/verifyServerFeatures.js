@@ -778,12 +778,27 @@ const main = async () => {
     await confirmCloseTicket(stranger);
     assert(closeReplies[closeReplies.length - 1].content.includes('Seuls'), 'a stranger could close the ticket');
 
+    const privateMessages = [];
+    guild.client = { ...guild.client, users: { fetch: async (id) => ({ id, send: async (payload) => { privateMessages.push({ id, payload }); } }) } };
     await confirmCloseTicket(closer);
     const logsChannel = guild.channels.cache.get(readGuildSetup(guild.id).bindings.logsChannelId);
     const transcript = logsChannel.sent.find((message) => message.files?.length);
     assert(transcript, 'no transcript posted in the logs channel');
     const text = transcript.files[0].attachment.toString('utf8');
     assert(text.indexOf('Bonjour') < text.indexOf('Réglé'), 'transcript not in chronological order');
+    assert(privateMessages.length === 1 && privateMessages[0].id === '555000555000555000', 'transcript not sent to the ticket owner');
+    assert(privateMessages[0].payload.files[0].attachment.toString('utf8') === text, 'the owner got another transcript');
+
+    // With a transcripts channel, the staff copy goes there. Closed DMs never block the closing.
+    const transcriptsChannel = { id: 'transcripts', sent: [], send: async (payload) => { transcriptsChannel.sent.push(payload); } };
+    guild.channels.cache.set(transcriptsChannel.id, transcriptsChannel);
+    updateGuildSetup(guild.id, (setup) => ({ ...setup, bindings: { ...setup.bindings, transcriptsChannelId: transcriptsChannel.id } }));
+    guild.client.users.fetch = async () => ({ send: async () => { throw new Error('Cannot send messages to this user'); } });
+    const logFiles = logsChannel.sent.filter((message) => message.files?.length).length;
+    const secondTicket = { ...ticketChannel, id: 'second-ticket', name: 'ticket-0002', delete: async () => {} };
+    await confirmCloseTicket({ ...closer, channel: secondTicket });
+    assert(transcriptsChannel.sent.length === 1 && transcriptsChannel.sent[0].files.length === 1, 'transcript not posted in its own channel');
+    assert(logsChannel.sent.filter((message) => message.files?.length).length === logFiles, 'transcript also posted in the logs');
 
     await confirmCloseTicket(closer);
     assert(closeReplies[closeReplies.length - 1].content.includes('déjà'), 'ticket closed twice');

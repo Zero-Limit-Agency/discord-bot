@@ -29,7 +29,7 @@ const defaultNotificationLevels = {
 
 const afkTimeouts = new Set([60, 300, 900, 1800, 3600]);
 const channelRefKeys = ['systemChannelId', 'rulesChannelId', 'publicUpdatesChannelId', 'afkChannelId'];
-const bindingChannelKeys = ['welcomeChannelId', 'statusChannelId', 'socialsChannelId', 'logsChannelId'];
+const bindingChannelKeys = ['welcomeChannelId', 'statusChannelId', 'socialsChannelId', 'logsChannelId', 'transcriptsChannelId'];
 
 const pickEnum = (settings, key, allowed, cleaned, warnings) => {
   if (settings[key] === undefined) {
