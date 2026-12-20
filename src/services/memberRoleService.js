@@ -7,48 +7,27 @@ const { getGuildBinding, listGuildSetupIds } = require('./guildSetupStore');
  * for those who joined while the bot was off. Servers without this binding
  * are left alone.
  *
- * With bindings.memberGateRoleIds, the role waits until the member owns one of
- * these roles (for example a language picked in a role menu). When channels
- * are visible to the member role only, that choice opens the server. Discord's
- * onboarding can give both roles itself, so it also works with the bot off.
+ * With bindings.rulesReaction ({ channelId, messageId, emoji }), the role is
+ * only given to members who click that reaction under the rules. When channels
+ * are visible to the member role only, that click opens the server. Clicks made
+ * while the bot was off are caught up at startup.
  */
 
 const REASON = 'Automatic member role';
 
-const getGateRoleIds = (guildId) => getGuildBinding(guildId, 'memberGateRoleIds') || [];
-const hasGateRole = (member, gate) => gate.some((id) => member.roles.cache.has(id));
+const getRulesReaction = (guildId) => getGuildBinding(guildId, 'rulesReaction');
 
-/** True when this update gave the member their first gate role. */
-const justPassedGate = (oldMember, newMember) => {
-  const gate = getGateRoleIds(newMember.guild.id);
-  return gate.length > 0 && hasGateRole(newMember, gate) && (oldMember.partial || !hasGateRole(oldMember, gate));
-};
-
-/**
- * When onboarding answers give a language and the member role together, taking
- * one language back can remove the member role too. A role removed alone by the
- * staff is not concerned.
- */
-const lostMemberRoleWithGate = (oldMember, newMember) => {
-  const gate = getGateRoleIds(newMember.guild.id);
-  const roleId = getGuildBinding(newMember.guild.id, 'memberRoleId');
-  return !oldMember.partial && gate.length > 0
-    && oldMember.roles.cache.has(roleId) && !newMember.roles.cache.has(roleId)
-    && gate.some((id) => oldMember.roles.cache.has(id) && !newMember.roles.cache.has(id));
-};
-
-const giveMemberRole = async (member) => {
+const giveMemberRole = async (member, { acceptedRules = false } = {}) => {
   const guild = member.guild;
   const roleId = getGuildBinding(guild.id, 'memberRoleId');
 
-  // A pending member has not accepted the rules yet: guildMemberUpdate follows.
-  if (!roleId || member.user.bot || member.pending || member.roles.cache.has(roleId)) {
+  if (!roleId || member.user.bot || member.roles.cache.has(roleId)) {
     return false;
   }
 
-  const gate = getGateRoleIds(guild.id);
-
-  if (gate.length && !hasGateRole(member, gate)) {
+  // Without the reaction, a pending member has not accepted the rules yet:
+  // guildMemberUpdate follows.
+  if (!acceptedRules && (getRulesReaction(guild.id) || member.pending)) {
     return false;
   }
 
@@ -69,6 +48,37 @@ const giveMemberRole = async (member) => {
   }
 };
 
+const handleRulesReaction = async (reaction, user) => {
+  const { message } = reaction;
+  const guild = message.guild;
+  const rules = guild ? getRulesReaction(guild.id) : null;
+
+  if (!rules || user.bot || message.id !== rules.messageId || reaction.emoji.name !== rules.emoji) {
+    return false;
+  }
+
+  const member = await guild.members.fetch(user.id).catch(() => null);
+  return member ? giveMemberRole(member, { acceptedRules: true }) : false;
+};
+
+const MAX_REACTION_PAGE = 100;
+
+/** IDs of everyone who clicked the reaction, read page by page. */
+const fetchRulesReactionUserIds = async (guild, rules) => {
+  const channel = guild.channels.cache.get(rules.channelId);
+  const message = await channel?.messages.fetch(rules.messageId);
+  const reaction = message?.reactions.cache.find((entry) => entry.emoji.name === rules.emoji);
+  const userIds = new Set();
+  let page = null;
+
+  while (reaction && (!page || page.size === MAX_REACTION_PAGE)) {
+    page = await reaction.users.fetch({ limit: MAX_REACTION_PAGE, after: page ? [...page.keys()].pop() : undefined });
+    [...page.keys()].forEach((id) => userIds.add(id));
+  }
+
+  return userIds;
+};
+
 const catchUpMemberRoles = async (client) => {
   for (const guildId of listGuildSetupIds()) {
     const guild = client.guilds.cache.get(guildId);
@@ -79,10 +89,12 @@ const catchUpMemberRoles = async (client) => {
 
     try {
       const members = await guild.members.fetch();
+      const rules = getRulesReaction(guildId);
+      const accepted = rules ? await fetchRulesReactionUserIds(guild, rules) : new Set();
       let given = 0;
 
       for (const member of members.values()) {
-        if (await giveMemberRole(member)) {
+        if (await giveMemberRole(member, { acceptedRules: accepted.has(member.id) })) {
           given += 1;
         }
       }
@@ -97,6 +109,5 @@ const catchUpMemberRoles = async (client) => {
 module.exports = {
   catchUpMemberRoles,
   giveMemberRole,
-  justPassedGate,
-  lostMemberRoleWithGate,
+  handleRulesReaction,
 };

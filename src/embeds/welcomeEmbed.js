@@ -46,7 +46,7 @@ const createZeroLimitWelcomeEmbed = (member) => {
 
 const existingChannelId = (guild, channelId) => (channelId && guild.channels.cache.has(channelId) ? channelId : null);
 
-// A new member may not see every channel yet (see memberGateRoleIds).
+// A new member may not see every channel yet (see memberRoleService).
 const visibleChannelId = (member, channelId) => {
   const id = existingChannelId(member.guild, channelId);
   const permissions = id ? member.guild.channels.cache.get(id).permissionsFor?.(member) : null;

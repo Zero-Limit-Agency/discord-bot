@@ -53,10 +53,12 @@ const createClient = ({ messageContent = true } = {}) => {
       // Server logs: messages and audit log entries.
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.GuildModeration,
+      // Reaction that accepts the rules.
+      GatewayIntentBits.GuildMessageReactions,
       ...(messageContent ? [GatewayIntentBits.MessageContent] : []),
     ],
-    // Without it, deleting a message sent before the start goes unnoticed.
-    partials: [Partials.Message],
+    // Without them, events on messages sent before the start go unnoticed.
+    partials: [Partials.Message, Partials.Reaction],
   });
 
   loadCommands(client);

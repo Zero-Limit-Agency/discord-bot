@@ -998,50 +998,56 @@ const main = async () => {
     assert(!has(refused), 'role above the bot was given');
   });
 
-  await check('member gate: the member role waits for a language, then is given once', async () => {
+  await check('rules reaction: the member role waits for the click, also made while the bot was off', async () => {
     const { catchUpMemberRoles } = require('../src/services/memberRoleService');
     const memberAdd = require('../src/events/guildMemberAdd');
     const memberUpdate = require('../src/events/guildMemberUpdate');
+    const reactionAdd = require('../src/events/messageReactionAdd');
     const { guild } = createFakeGuild();
     guild.id = '523456789012345678';
     const role = { id: '777', name: 'Member', editable: true };
     guild.roles.cache.set(role.id, role);
+    const rulesReaction = { channelId: 'rules', messageId: 'm1', emoji: '✅' };
     saveGuildSetup({ guildId: guild.id, templateName: 'x', runtimeRefs: {} });
-    updateGuildSetup(guild.id, (setup) => ({ ...setup, bindings: { ...setup.bindings, memberRoleId: role.id, memberGateRoleIds: ['fr', 'en'] } }));
-    const makeMember = (id, owned = []) => {
-      const cache = new Map(owned.map((roleId) => [roleId, {}]));
-      return { id, guild, pending: false, user: { username: id }, toString: () => id, roles: { cache, add: async (added) => { cache.set(added.id, added); } } };
+    updateGuildSetup(guild.id, (setup) => ({ ...setup, bindings: { ...setup.bindings, memberRoleId: role.id, rulesReaction } }));
+    const members = new Map();
+    guild.members.fetch = async (id) => (id ? members.get(id) : members);
+    const makeMember = (id, bot = false) => {
+      const cache = new Map();
+      const member = { id, guild, pending: false, user: { id, username: id, bot }, toString: () => id, roles: { cache, add: async (added) => { cache.set(added.id, added); } } };
+      members.set(id, member);
+      return member;
     };
+    const has = (member) => member.roles.cache.has(role.id);
+    const click = (member, { messageId = 'm1', emoji = '✅' } = {}) => reactionAdd.execute({ message: { id: messageId, guild }, emoji: { name: emoji } }, member.user);
+
     const member = makeMember('1');
     await memberAdd.execute(member);
-    assert(!member.roles.cache.has(role.id), 'role given before any choice');
+    await memberUpdate.execute({ pending: true }, member);
+    assert(!has(member), 'role given before the click');
+    await click(member, { messageId: 'other' });
+    await click(member, { emoji: '❌' });
+    assert(!has(member), 'role given for another message or emoji');
+    await click(member);
+    assert(has(member), 'role not given after the click');
+    const robot = makeMember('2', true);
+    await click(robot);
+    assert(!has(robot), 'role given to a bot');
 
-    member.roles.cache.set('notif', {});
-    await memberUpdate.execute(makeMember('1'), member);
-    assert(!member.roles.cache.has(role.id), 'role given for a role outside the gate');
-
-    member.roles.cache.set('en', {});
-    await memberUpdate.execute(makeMember('1', ['notif']), member);
-    assert(member.roles.cache.has(role.id), 'role not given after the choice');
-
-    // Removed by the staff, then an unrelated update: it must stay removed.
-    const sanctioned = makeMember('2', ['en', 'other']);
-    await memberUpdate.execute(makeMember('2', ['en']), sanctioned);
-    assert(!sanctioned.roles.cache.has(role.id), 'role given back on an unrelated update');
-
-    // Unticking a language in the onboarding took the member role away too.
-    const unticked = makeMember('5', ['en']);
-    await memberUpdate.execute(makeMember('5', ['en', 'fr', role.id]), unticked);
-    assert(unticked.roles.cache.has(role.id), 'role not given back after unticking one language');
-    const punished = makeMember('6', ['en']);
-    await memberUpdate.execute(makeMember('6', ['en', role.id]), punished);
-    assert(!punished.roles.cache.has(role.id), 'role removed by the staff was given back');
-
-    const late = makeMember('3', ['fr']);
+    // 101 people clicked while the bot was off: two pages of 100 at most.
+    const late = makeMember('3');
     const undecided = makeMember('4');
-    guild.members.fetch = async () => new Map([['3', late], ['4', undecided]]);
+    const clicked = [...Array.from({ length: 100 }, (_, index) => `gone${index}`), '3'];
+    const users = {
+      fetch: async ({ limit, after }) => {
+        const start = after ? clicked.indexOf(after) + 1 : 0;
+        return new Map(clicked.slice(start, start + limit).map((id) => [id, {}]));
+      },
+    };
+    const message = { reactions: { cache: collection([['✅', { emoji: { name: '✅' }, users }]]) } };
+    guild.channels.cache.set('rules', { id: 'rules', messages: { fetch: async () => message } });
     await catchUpMemberRoles({ guilds: { cache: new Map([[guild.id, guild]]) } });
-    assert(late.roles.cache.has(role.id) && !undecided.roles.cache.has(role.id), 'startup catch-up ignores the gate');
+    assert(has(late) && !has(undecided), 'startup catch-up is wrong');
   });
 
   await check('role menu: labels and emojis can differ from the role names', async () => {
