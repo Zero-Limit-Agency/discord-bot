@@ -1,5 +1,6 @@
 const logger = require('../utils/logger');
 const { startSiteStatusMonitor } = require('../services/siteStatus');
+const { startStatusHeartbeat } = require('../services/statusHeartbeat');
 const { startSocialWatcher } = require('../services/socialWatcher');
 const { startCounterService } = require('../services/counterService');
 const { sweepTemporaryChannels } = require('../services/tempVoiceService');
@@ -19,6 +20,12 @@ module.exports = {
 
     if (!require('../config').botOwnerIds.length) {
       logger.warn('BOT_OWNER_IDS is empty: any server admin can use the bot commands. Add your Discord user ID to reserve them.');
+    }
+
+    try {
+      startStatusHeartbeat(client);
+    } catch (error) {
+      logger.error('Failed to start status heartbeat', { error: error.message });
     }
 
     await syncAllGuildCommands(client).catch((error) => {

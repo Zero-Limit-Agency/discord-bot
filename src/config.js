@@ -147,6 +147,10 @@ const config = {
   // features (tickets, role menus, temporary voice, counters, status).
   liveFeaturesByDefault: String(process.env.LIVE_FEATURES || 'false').trim().toLowerCase() === 'true',
   statusCheckIntervalMs: Number.parseInt(process.env.STATUS_CHECK_INTERVAL_MS || '60000', 10),
+  // Heartbeat to status.zerolimit.agency (the secret must match STATUS_HEARTBEAT_SECRET on the site).
+  statusHeartbeatUrl: (process.env.STATUS_HEARTBEAT_URL || 'https://zerolimit.agency/api/status/heartbeat').trim(),
+  statusHeartbeatSecret: (process.env.STATUS_HEARTBEAT_SECRET || '').trim(),
+  statusHeartbeatIntervalMs: Math.max(60000, parsePositiveInt(process.env.STATUS_HEARTBEAT_INTERVAL_MS, 120000)),
   socialCheckIntervalMs: Number.parseInt(process.env.SOCIAL_CHECK_INTERVAL_MS || '300000', 10),
   youtubeCheckIntervalMs: Number.parseInt(process.env.YOUTUBE_CHECK_INTERVAL_MS || '300000', 10) || 300000,
   socialFeeds: parseSocialFeeds(),
