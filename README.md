@@ -212,7 +212,11 @@ Members who join a server built by the bot get a welcome embed in the welcome ch
 
 When a server's setup (`DATA_DIR/guild-setups/<guildId>.json`) has `bindings.memberRoleId`, every human who joins gets that role, after the rules screening if there is one. Members who joined while the bot was off get it at the next start.
 
-The bot needs **Move Members** for temporary voice channels (Administrator covers it). The `GuildVoiceStates` intent is used; it is not privileged, nothing to enable in the Developer Portal.
+With `bindings.memberGateRoleIds: [role ids]`, that role waits until the member owns one of these roles. Put them in a role menu, hide the channels from `@everyone` and show them to the member role: new members then only see the welcome area until they choose.
+
+**Full server logs** (opt-in): with `bindings.logEverything: true`, the channel `bindings.logsChannelId` receives arrivals and departures, edited and deleted messages, voice activity, commands, and every staff action of Discord's audit log with its author. Keep that channel private, it copies messages. It needs **View Audit Log** and the **Message Content** intent (Developer Portal > Bot); without that intent the bot still starts, but the text of messages is missing.
+
+The bot needs **Move Members** for temporary voice channels (Administrator covers it). The `GuildVoiceStates` intent is used; it is not privileged.
 
 ### Native Discord features (work without the bot)
 Set at build time and kept by Discord itself, so they keep working on structure-only servers, after the hand-over and with the bot offline. They are not removed by `fonctions:non`.

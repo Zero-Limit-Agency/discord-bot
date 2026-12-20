@@ -998,6 +998,116 @@ const main = async () => {
     assert(!has(refused), 'role above the bot was given');
   });
 
+  await check('member gate: the member role waits for a language, then is given once', async () => {
+    const { catchUpMemberRoles } = require('../src/services/memberRoleService');
+    const memberAdd = require('../src/events/guildMemberAdd');
+    const memberUpdate = require('../src/events/guildMemberUpdate');
+    const { guild } = createFakeGuild();
+    guild.id = '523456789012345678';
+    const role = { id: '777', name: 'Member', editable: true };
+    guild.roles.cache.set(role.id, role);
+    saveGuildSetup({ guildId: guild.id, templateName: 'x', runtimeRefs: {} });
+    updateGuildSetup(guild.id, (setup) => ({ ...setup, bindings: { ...setup.bindings, memberRoleId: role.id, memberGateRoleIds: ['fr', 'en'] } }));
+    const makeMember = (id, owned = []) => {
+      const cache = new Map(owned.map((roleId) => [roleId, {}]));
+      return { id, guild, pending: false, user: { username: id }, toString: () => id, roles: { cache, add: async (added) => { cache.set(added.id, added); } } };
+    };
+    const member = makeMember('1');
+    await memberAdd.execute(member);
+    assert(!member.roles.cache.has(role.id), 'role given before any choice');
+
+    member.roles.cache.set('notif', {});
+    await memberUpdate.execute(makeMember('1'), member);
+    assert(!member.roles.cache.has(role.id), 'role given for a role outside the gate');
+
+    member.roles.cache.set('en', {});
+    await memberUpdate.execute(makeMember('1', ['notif']), member);
+    assert(member.roles.cache.has(role.id), 'role not given after the choice');
+
+    // Removed by the staff, then an unrelated update: it must stay removed.
+    const sanctioned = makeMember('2', ['en', 'other']);
+    await memberUpdate.execute(makeMember('2', ['en']), sanctioned);
+    assert(!sanctioned.roles.cache.has(role.id), 'role given back on an unrelated update');
+
+    const late = makeMember('3', ['fr']);
+    const undecided = makeMember('4');
+    guild.members.fetch = async () => new Map([['3', late], ['4', undecided]]);
+    await catchUpMemberRoles({ guilds: { cache: new Map([[guild.id, guild]]) } });
+    assert(late.roles.cache.has(role.id) && !undecided.roles.cache.has(role.id), 'startup catch-up ignores the gate');
+  });
+
+  await check('role menu: labels and emojis can differ from the role names', async () => {
+    const { guild } = createFakeGuild();
+    guild.roles.cache.set('1', { id: '1', name: 'FR' });
+    guild.roles.cache.set('2', { id: '2', name: 'EN' });
+    const menu = buildRolePanel({ roleIds: ['1', '2'], options: { 1: { label: 'French', emoji: '🇫🇷' } } }, 0, guild).components[0].toJSON().components[0];
+    assert(menu.options[0].label === 'French' && menu.options[0].emoji.name === '🇫🇷', JSON.stringify(menu.options[0]));
+    assert(menu.options[1].label === 'EN' && !menu.options[1].emoji, JSON.stringify(menu.options[1]));
+  });
+
+  await check('server logs: opt-in, every kind of event, never the bot messages', async () => {
+    const { AuditLogEvent, embedLength } = require('discord.js');
+    const logs = require('../src/services/serverLogService');
+    const { guild } = createFakeGuild();
+    guild.id = '623456789012345678';
+    const logsChannel = await guild.channels.create({ name: 'logs', type: ChannelType.GuildText });
+    const setBindings = (bindings) => updateGuildSetup(guild.id, (setup) => ({ ...setup, bindings: { ...setup.bindings, ...bindings } }));
+    saveGuildSetup({ guildId: guild.id, templateName: 'x', runtimeRefs: {} });
+    setBindings({ logsChannelId: logsChannel.id });
+    const user = { id: '42', username: 'nova' };
+    const member = { id: '42', guild, user, roles: { cache: new Map([['r', { id: 'r', name: 'VIP' }]]) } };
+    const message = (content, extra = {}) => ({ guild, channelId: 'c', author: user, content, url: 'https://discord.com/x', attachments: new Map(), ...extra });
+    const sent = () => logsChannel.sent.flatMap((payload) => payload.embeds);
+
+    logs.logMemberJoin(member);
+    await logs.flushServerLogs(guild);
+    assert(!logsChannel.sent.length, 'logged without opting in');
+
+    setBindings({ logEverything: true });
+    logs.logMemberJoin(member);
+    logs.logMemberLeave(member);
+    logs.logMessageDelete(message('secret plan'));
+    logs.logMessageDelete(message('bot panel', { author: { id: '1', username: 'robot', bot: true } }));
+    logs.logMessageDelete({ guild, channelId: 'c', author: null, partial: true });
+    logs.logMessageUpdate(message('one'), message('two', { editedTimestamp: 1 }));
+    logs.logMessageUpdate(message('same text'), message('same text', { editedTimestamp: 1 }));
+    logs.logVoiceState({ guild, channelId: null }, { guild, channelId: 'v', channel: { name: 'Chill' }, member });
+    logs.logVoiceState({ guild, channelId: 'v', channel: { name: 'Chill' } }, { guild, channelId: null, member });
+    logs.logCommand({ guild, user, channelId: 'c', toString: () => '/status' });
+    logs.logAuditEntry({
+      action: AuditLogEvent.MemberRoleUpdate, actionType: 'Update', targetType: 'User', targetId: '42', target: user, executorId: '7',
+      changes: [{ key: '$add', new: [{ id: 'r', name: 'VIP' }] }], reason: 'thanks',
+    }, guild);
+    logs.logAuditEntry({
+      action: AuditLogEvent.ChannelOverwriteUpdate, actionType: 'Update', targetType: 'Channel', targetId: 'c', executorId: '7', extra: { id: 'r', name: 'VIP' },
+      changes: [{ key: 'allow', old: '0', new: '1024' }],
+    }, guild);
+    logs.logAuditEntry({
+      action: AuditLogEvent.ChannelDelete, actionType: 'Delete', targetType: 'Channel', targetId: 'z', target: { id: 'z' }, executorId: '7',
+      changes: [{ key: 'name', old: 'old-room' }, { key: 'nsfw', old: false }],
+    }, guild);
+    await logs.flushServerLogs(guild);
+
+    const text = JSON.stringify(sent().map((embed) => embed.toJSON()));
+    assert(sent().length === 11, `${sent().length} entries: ${sent().map((embed) => embed.data.title).join(' | ')}`);
+    for (const expected of ['secret plan', '**Before:** one', '**After:** two', 'Roles: VIP', '/status', 'Added: VIP', 'Reason: thanks', '+ViewChannel', 'For: VIP', '#old-room', 'sent before the bot started']) {
+      assert(text.includes(expected), `missing in the logs: ${expected}`);
+    }
+    for (const unwanted of ['bot panel', 'same text', 'undefined']) {
+      assert(!text.includes(unwanted), `should not be in the logs: ${unwanted}`);
+    }
+    assert(logsChannel.sent.every((payload) => payload.embeds.length <= 10 && !payload.allowedMentions.parse.length), 'too many embeds, or mentions allowed');
+
+    // A burst is split to stay under Discord's 6000 characters per message.
+    logsChannel.sent.length = 0;
+    for (let index = 0; index < 12; index += 1) {
+      logs.logMessageDelete(message('x'.repeat(1900)));
+    }
+    await logs.flushServerLogs(guild);
+    assert(sent().length === 12, 'entries lost in a burst');
+    assert(logsChannel.sent.every((payload) => payload.embeds.reduce((total, embed) => total + embedLength(embed.data), 0) <= 6000), 'message too long');
+  });
+
   await check('commands are reserved to BOT_OWNER_IDS; member buttons stay open', async () => {
     const interactionCreate = require('../src/events/interactionCreate');
     const ran = [];

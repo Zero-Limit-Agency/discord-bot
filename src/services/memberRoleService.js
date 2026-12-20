@@ -6,9 +6,22 @@ const { getGuildBinding, listGuildSetupIds } = require('./guildSetupStore');
  * every human: on arrival, once the rules screening is passed, and at startup
  * for those who joined while the bot was off. Servers without this binding
  * are left alone.
+ *
+ * With bindings.memberGateRoleIds, the role waits until the member owns one of
+ * these roles (for example a language picked in a role menu). When channels
+ * are visible to the member role only, that choice opens the server.
  */
 
 const REASON = 'Automatic member role';
+
+const getGateRoleIds = (guildId) => getGuildBinding(guildId, 'memberGateRoleIds') || [];
+const hasGateRole = (member, gate) => gate.some((id) => member.roles.cache.has(id));
+
+/** True when this update gave the member their first gate role. */
+const justPassedGate = (oldMember, newMember) => {
+  const gate = getGateRoleIds(newMember.guild.id);
+  return gate.length > 0 && hasGateRole(newMember, gate) && (oldMember.partial || !hasGateRole(oldMember, gate));
+};
 
 const giveMemberRole = async (member) => {
   const guild = member.guild;
@@ -16,6 +29,12 @@ const giveMemberRole = async (member) => {
 
   // A pending member has not accepted the rules yet: guildMemberUpdate follows.
   if (!roleId || member.user.bot || member.pending || member.roles.cache.has(roleId)) {
+    return false;
+  }
+
+  const gate = getGateRoleIds(guild.id);
+
+  if (gate.length && !hasGateRole(member, gate)) {
     return false;
   }
 
@@ -64,4 +83,5 @@ const catchUpMemberRoles = async (client) => {
 module.exports = {
   catchUpMemberRoles,
   giveMemberRole,
+  justPassedGate,
 };

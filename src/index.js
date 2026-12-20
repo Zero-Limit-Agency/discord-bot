@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { Client, Collection, GatewayIntentBits } = require('discord.js');
+const { Client, Collection, GatewayIntentBits, Partials } = require('discord.js');
 const config = require('./config');
 const logger = require('./utils/logger');
 const { reconcileInterruptedBuildJobs } = require('./services/buildJobService');
@@ -44,6 +44,26 @@ const loadEvents = (client) => {
   logger.info('Events loaded', { count: eventFiles.length });
 };
 
+const createClient = ({ messageContent = true } = {}) => {
+  const client = new Client({
+    intents: [
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMembers,
+      GatewayIntentBits.GuildVoiceStates,
+      // Server logs: messages and audit log entries.
+      GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.GuildModeration,
+      ...(messageContent ? [GatewayIntentBits.MessageContent] : []),
+    ],
+    // Without it, deleting a message sent before the start goes unnoticed.
+    partials: [Partials.Message],
+  });
+
+  loadCommands(client);
+  loadEvents(client);
+  return client;
+};
+
 const start = async () => {
   validateStartupConfig();
 
@@ -56,17 +76,6 @@ const start = async () => {
     });
   }
 
-  const client = new Client({
-    intents: [
-      GatewayIntentBits.Guilds,
-      GatewayIntentBits.GuildMembers,
-      GatewayIntentBits.GuildVoiceStates,
-    ],
-  });
-
-  loadCommands(client);
-  loadEvents(client);
-
   process.on('unhandledRejection', (error) => {
     logger.error('Unhandled promise rejection', { error: error?.message, stack: error?.stack });
   });
@@ -75,7 +84,16 @@ const start = async () => {
     logger.error('Uncaught exception', { error: error?.message, stack: error?.stack });
   });
 
-  await client.login(config.discordToken);
+  try {
+    await createClient().login(config.discordToken);
+  } catch (error) {
+    if (!/disallowed intents/i.test(error.message)) {
+      throw error;
+    }
+
+    logger.warn('Message Content intent is off in the Developer Portal: server logs will not show the text of messages.');
+    await createClient({ messageContent: false }).login(config.discordToken);
+  }
 };
 
 start().catch((error) => {
