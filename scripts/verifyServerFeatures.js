@@ -27,6 +27,7 @@ const { isSelfAssignable, handleRoleSelect } = require('../src/services/rolePane
 const { closeTicket, confirmCloseTicket, getOwnerId, openTicket } = require('../src/services/ticketService');
 const { checkSpam } = require('../src/services/antiSpamService');
 const { addStarRating } = require('../src/services/starRatingService');
+const { runPortfolioOfMonth } = require('../src/services/portfolioOfMonthService');
 const { handleVoiceStateUpdate } = require('../src/services/tempVoiceService');
 const { findComponentHandler } = require('../src/components');
 const { createServerPreviewEmbed } = require('../src/embeds/serverSetupEmbeds');
@@ -880,6 +881,45 @@ const main = async () => {
     await send(normal);
     await send(['a', 'b', 'c'].map((id) => makeMessage(id, 'Same link, much later https://example.com', { authorId: '5' })), 40000);
     assert(alerts.length === 1 && normal.every((message) => !message.deleted && !message.muted), 'a normal member was stopped');
+  });
+
+  await check('portfolio of the month: most voted post of the month, once, without the author and bot stars', async () => {
+    const guildId = '423456789012345678';
+    saveGuildSetup({ guildId, templateSlug: 'x', templateName: 'X' });
+    updateGuildSetup(guildId, (setup) => ({ ...setup, bindings: { starChannelIds: ['portfolios'], portfolioOfMonthChannelId: 'news' } }));
+    const voters = (count, extra = []) => [{ id: 'bot', bot: true }, ...extra.map((id) => ({ id })), ...Array.from({ length: count }, (_, index) => ({ id: `v${String(index).padStart(4, '0')}` }))];
+    const makePost = (id, date, author, users) => ({
+      id, channelId: 'portfolios', url: `https://discord.test/${id}`, content: `Work ${id}`, createdTimestamp: Date.parse(date), attachments: new Map(),
+      author: { id: author, bot: false, displayAvatarURL: () => 'https://discord.test/a.png' },
+      reactions: { cache: new Map([['⭐', { users: { fetch: async ({ after }) => {
+        const start = after ? users.findIndex((user) => user.id === after) + 1 : 0;
+        return new Map(users.slice(start, start + 100).map((user) => [user.id, user]));
+      } } }]]) },
+    });
+    const posts = [
+      makePost('january', '2027-01-01T10:00:00Z', 'a', voters(300)),
+      // 31 December 23:30 UTC is already January in Paris.
+      makePost('paris', '2026-12-31T23:30:00Z', 'a', voters(300)),
+      ...Array.from({ length: 120 }, (_, index) => makePost(`low${index}`, '2026-12-20T10:00:00Z', 'b', voters(1))),
+      makePost('self', '2026-12-10T10:00:00Z', 'c', voters(149, ['c'])),
+      makePost('winner', '2026-12-05T10:00:00Z', 'd', voters(150)),
+      makePost('november', '2026-11-20T10:00:00Z', 'e', voters(300)),
+    ];
+    const sent = [];
+    const source = { messages: { fetch: async ({ before }) => {
+      const start = before ? posts.findIndex((post) => post.id === before) + 1 : 0;
+      return new Map(posts.slice(start, start + 100).map((post) => [post.id, post]));
+    } } };
+    const guild = { id: guildId, channels: { cache: new Map([['portfolios', source], ['news', { send: async (payload) => { sent.push(payload); } }]]) } };
+    assert(await runPortfolioOfMonth(guild, Date.parse('2027-01-01T12:00:00Z')) === false && !sent.length, 'posted before the hour');
+    await runPortfolioOfMonth(guild, Date.parse('2027-01-01T17:05:00Z'));
+    assert(sent.length === 1 && sent[0].content === '<@d>' && sent[0].embeds.length === 1, `wrong winner: ${sent[0]?.content}`);
+    assert(sent[0].embeds[0].data.title.endsWith('December 2026') && sent[0].embeds[0].data.description.includes('150 stars'), JSON.stringify(sent[0].embeds[0].data));
+    await runPortfolioOfMonth(guild, Date.parse('2027-01-02T12:00:00Z'));
+    assert(sent.length === 1, 'posted twice');
+    posts.length = 0;
+    await runPortfolioOfMonth(guild, Date.parse('2027-02-01T18:00:00Z'));
+    assert(sent.length === 1 && readGuildSetup(guildId).portfolioOfMonthDone === '2027-01', 'posted without a vote');
   });
 
   await check('temporary voice: joining the hub creates a channel, leaving it empty deletes it', async () => {
