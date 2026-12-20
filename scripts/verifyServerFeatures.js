@@ -19,7 +19,7 @@ const { buildExecutionPlanFromPayloadResult } = require('../src/services/discord
 const { executeTemplateRunFromPlan } = require('../src/services/discordTemplateRunner');
 const { createLiveDiscordExecutionAdapter } = require('../src/services/executionAdapters/discordLiveExecutionAdapter');
 const { prepareServerSetup, runServerSetup } = require('../src/services/serverSetupService');
-const { clearGuildSetupCache, getGuildFeatures, readGuildSetup, saveGuildSetup } = require('../src/services/guildSetupStore');
+const { clearGuildSetupCache, getGuildFeatures, readGuildSetup, saveGuildSetup, updateGuildSetup } = require('../src/services/guildSetupStore');
 const config = require('../src/config');
 const { STATUS_CHANNEL_NAMES, listStatusTargets, runSiteStatusCheck } = require('../src/services/siteStatus');
 const { formatCount, refreshGuildCounters } = require('../src/services/counterService');
@@ -931,6 +931,56 @@ const main = async () => {
       await require('../src/events/guildMemberAdd').execute({ id: '9', guild, user: { username: 'x' }, toString: () => '<@9>' });
       assert(!welcomeChannel.sent.some((message) => String(message.content).includes('<@9>')), 'welcome sent on a structure-only server');
     }
+  });
+
+  await check('member role: given on arrival, after the rules screening and at startup, never to bots', async () => {
+    const { catchUpMemberRoles } = require('../src/services/memberRoleService');
+    const memberAdd = require('../src/events/guildMemberAdd');
+    const memberUpdate = require('../src/events/guildMemberUpdate');
+    const { guild } = createFakeGuild();
+    guild.id = '423456789012345678';
+    const role = { id: '777', name: 'Member', editable: true };
+    guild.roles.cache.set(role.id, role);
+    const makeMember = (id, { bot = false, pending = false, inGuild = guild } = {}) => {
+      const owned = new Map();
+      return {
+        id, guild: inGuild, pending, user: { bot, username: id }, toString: () => `<@${id}>`,
+        roles: { cache: owned, add: async (added) => { owned.set(added.id, added); } },
+      };
+    };
+    const has = (member) => member.roles.cache.has(role.id);
+
+    const unbound = makeMember('1');
+    await memberAdd.execute(unbound);
+    assert(!has(unbound), 'role given without a binding');
+
+    saveGuildSetup({ guildId: guild.id, templateName: 'x', runtimeRefs: {} });
+    updateGuildSetup(guild.id, (setup) => ({ ...setup, bindings: { ...setup.bindings, memberRoleId: role.id } }));
+
+    const human = makeMember('2');
+    const robot = makeMember('3', { bot: true });
+    const pending = makeMember('4', { pending: true });
+    await memberAdd.execute(human);
+    await memberAdd.execute(robot);
+    await memberAdd.execute(pending);
+    assert(has(human) && !has(robot) && !has(pending), 'wrong members got the role on arrival');
+
+    pending.pending = false;
+    await memberUpdate.execute({ pending: false }, pending);
+    assert(!has(pending), 'role given on an unrelated update');
+    await memberUpdate.execute({ pending: true }, pending);
+    assert(has(pending), 'role not given after the rules screening');
+
+    const missed = makeMember('5');
+    const missedBot = makeMember('6', { bot: true });
+    guild.members.fetch = async () => new Map([[human.id, human], [missed.id, missed], [missedBot.id, missedBot]]);
+    await catchUpMemberRoles({ guilds: { cache: new Map([[guild.id, guild]]) } });
+    assert(has(missed) && !has(missedBot), 'startup catch-up failed');
+
+    role.editable = false;
+    const refused = makeMember('7');
+    await memberAdd.execute(refused);
+    assert(!has(refused), 'role above the bot was given');
   });
 
   await check('commands are reserved to BOT_OWNER_IDS; member buttons stay open', async () => {

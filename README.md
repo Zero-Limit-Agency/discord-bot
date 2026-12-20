@@ -210,6 +210,8 @@ Add one of these keys to a channel:
 
 Members who join a server built by the bot get a welcome embed in the welcome channel, in that server's colors, pointing to the rules (`settings.rulesChannelId`), the role menu and the ticket channel. Its title and message come from `/config bienvenue` (variables `{membre}`, `{serveur}`, `{nombre}`, `{pseudo}`). Only the home server keeps the Zero Limit welcome.
 
+When a server's setup (`DATA_DIR/guild-setups/<guildId>.json`) has `bindings.memberRoleId`, every human who joins gets that role, after the rules screening if there is one. Members who joined while the bot was off get it at the next start.
+
 The bot needs **Move Members** for temporary voice channels (Administrator covers it). The `GuildVoiceStates` intent is used; it is not privileged, nothing to enable in the Developer Portal.
 
 ### Native Discord features (work without the bot)
