@@ -285,6 +285,15 @@ npm run verify-safe
 ```
 Runs syntax checks and every offline verification script (template fixtures, execution, server builder, server features and modifications, AI providers, build pipeline guards). No Discord token, LM Studio or API key is needed and no AI call is made. `npm run verify-build-multi-briefs` needs a running LM Studio.
 
+### Maintenance mode: `/server maintenance`
+
+`/server maintenance etat:Activer [message:...]` hides every channel from the members and creates a read-only `🔧・maintenance` channel with the message (a default text otherwise). `etat:Désactiver` restores every channel's permissions exactly as they were and deletes the maintenance channel.
+
+- Still visible during maintenance: the server owner, roles at or above the bot, the bot, and roles with Administrator (Discord lets them see everything; they are listed in the reply).
+- Community channels (rules, updates) are left untouched.
+- Permissions are saved in `DATA_DIR/maintenance/` before any change, so a restart in between loses nothing. Channels deleted in between are skipped; channels created in between keep their own permissions.
+- Rebuild flow: `/server maintenance etat:Activer` → `/server effacer` (keeps the maintenance channel and Community channels) → `/server setup` → `/server maintenance etat:Désactiver`. Channels created by `/server setup` during maintenance are hidden as soon as the build ends (members can glimpse them while it runs) and revealed with their own permissions when maintenance ends.
+
 ### Full wipe: `/server effacer`
 
 `/server effacer confirmation:<exact server name> [roles:False]` deletes every channel and category and, by default, every role the bot can delete, then recreates an empty `#général` and posts the report there. Use it before rebuilding an existing server with `/server setup`.
@@ -293,4 +302,5 @@ Runs syntax checks and every offline verification script (template fixtures, exe
 - Never deleted: `@everyone`, integration roles (bots, boosts), roles at or above the bot's highest role.
 - Discord refuses to delete the rules and community-updates channels while Community is on: they are kept and reported.
 - Servers listed in `PROTECTED_GUILD_IDS` are always refused.
+- During maintenance, the maintenance channel is kept, no `#général` is created and the report is sent privately.
 

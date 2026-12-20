@@ -172,8 +172,124 @@ const main = async () => {
     assert(/Effacement terminé/.test(report) && /\/server setup/.test(report), `report: ${report}`);
   });
 
+  const { OverwriteType, PermissionFlagsBits: P } = require('discord.js');
+  const { disableMaintenance, enableMaintenance, readMaintenanceState } = require('../src/services/maintenanceService');
+
+  const makeMaintenanceGuild = () => {
+    const guild = makeGuild({ id: '888', community: true });
+    guild.members = { me: { id: 'botuser', permissions: { has: () => true } } };
+    guild.roles.cache.get('r1').permissions = { has: () => false };
+    guild.roles.cache.get('r2').permissions = { has: (flag) => flag === P.Administrator };
+    const overwrite = (id, type, allow = 0n, deny = 0n) => ({ id, type, allow: { bitfield: allow }, deny: { bitfield: deny } });
+    const initial = {
+      cat: [overwrite('888', OverwriteType.Role, 0n, P.ViewChannel), overwrite('r2', OverwriteType.Role, P.ViewChannel)],
+      gen: [overwrite('r1', OverwriteType.Role, P.ViewChannel), overwrite('top', OverwriteType.Role, P.ViewChannel), overwrite('u9', OverwriteType.Member, P.ViewChannel)],
+    };
+    for (const channel of guild.channels.cache.values()) {
+      const list = initial[channel.id] || [];
+      channel.sets = [];
+      channel.permissionOverwrites = {
+        cache: new Map(list.map((item) => [item.id, item])),
+        set: async (next) => { channel.sets.push(next); },
+      };
+    }
+    guild.channels.create = async (options) => {
+      const fresh = { id: 'maint', name: options.name, options, messages: [], send: async (payload) => { fresh.messages.push(payload); }, delete: async () => { fresh.deleted = true; } };
+      guild.channels.cache.set('maint', fresh);
+      return fresh;
+    };
+    return guild;
+  };
+
+  await check('maintenance on hides channels for members, keeps high roles, community channels and the bot', async () => {
+    const guild = makeMaintenanceGuild();
+    const result = await enableMaintenance(guild, { message: 'Rebuild en cours' });
+    assert(result.ok, JSON.stringify(result.failed));
+    const gen = guild.channels.cache.get('gen').sets[0];
+    const ids = gen.map((item) => item.id);
+    assert(ids.includes('top') && !ids.includes('r1') && !ids.includes('u9'), `general overwrites: ${ids}`);
+    const everyone = gen.find((item) => item.id === '888');
+    assert(everyone && everyone.deny === P.ViewChannel, 'everyone not denied');
+    assert(gen.find((item) => item.id === 'botuser')?.allow & P.ViewChannel, 'bot lost access');
+    assert(guild.channels.cache.get('rules').sets.length === 0, 'community channel touched');
+    assert(result.adminRoles.map((role) => role.name).join() === 'Staff', 'admin roles not reported');
+    const maint = guild.channels.cache.get('maint');
+    assert(maint.messages[0].embeds[0].data.description === 'Rebuild en cours', 'maintenance message missing');
+    const everyoneInMaint = maint.options.permissionOverwrites.find((item) => item.id === '888');
+    assert((everyoneInMaint.allow & P.ViewChannel) && (everyoneInMaint.deny & P.SendMessages), 'maintenance channel not read-only');
+    assert(readMaintenanceState('888')?.maintenanceChannelId === 'maint', 'state not saved');
+    const again = await enableMaintenance(guild);
+    assert(again.errors, 'second activation accepted');
+    await disableMaintenance(guild);
+  });
+
+  await check('wipe during maintenance keeps the maintenance channel and creates no #général', async () => {
+    const guild = makeMaintenanceGuild();
+    await enableMaintenance(guild);
+    const plan = planGuildWipe(guild, { keepChannelIds: ['maint'] });
+    assert(!plan.channels.some((channel) => channel.id === 'maint') && plan.keptChannels.length === 1, 'maintenance channel planned for deletion');
+    const result = await executeGuildWipe(plan, { recreateChannel: false });
+    assert(result.freshChannel === null, 'général recreated');
+    await disableMaintenance(guild);
+  });
+
+  await check('maintenance off restores every saved permission exactly and removes the channel', async () => {
+    const guild = makeMaintenanceGuild();
+    await enableMaintenance(guild);
+    guild.channels.cache.delete('voc');
+    const result = await disableMaintenance(guild);
+    assert(result.ok && result.missing === 1, JSON.stringify(result));
+    const restored = guild.channels.cache.get('gen').sets[1];
+    assert(restored.length === 3 && restored.find((item) => item.id === 'u9')?.allow === P.ViewChannel, `restored: ${JSON.stringify(restored, (k, v) => (typeof v === 'bigint' ? v.toString() : v))}`);
+    assert(guild.channels.cache.get('maint').deleted, 'maintenance channel kept');
+    assert(readMaintenanceState('888') === null, 'state not cleared');
+    const again = await disableMaintenance(guild);
+    assert(again.errors, 'off accepted without maintenance');
+  });
+
+  await check('/server maintenance on then off through the command', async () => {
+    const server = require('../src/commands/server');
+    const guild = makeMaintenanceGuild();
+    const run = async (etat) => {
+      const replies = [];
+      await server.execute({
+        inGuild: () => true,
+        guild,
+        guildId: guild.id,
+        channelId: 'cmd',
+        user: { id: '42', tag: 'owner' },
+        member: { permissions: { has: () => true }, roles: { cache: new Map() }, guild },
+        options: { getSubcommand: () => 'maintenance', getString: (name) => (name === 'etat' ? etat : null), getBoolean: () => null },
+        reply: async (payload) => { replies.push(payload); },
+        deferReply: async () => {},
+        editReply: async (payload) => { replies.push(payload); },
+      });
+      return replies.map((reply) => reply.content).join('\n');
+    };
+    const on = await run('on');
+    assert(/Maintenance activée/.test(on) && /Administrateur/.test(on), on);
+    const off = await run('off');
+    assert(/Maintenance terminée/.test(off), off);
+  });
+
+  await check('channels created during maintenance get hidden and are revealed with their own permissions', async () => {
+    const { hideNewChannels } = require('../src/services/maintenanceService');
+    const guild = makeMaintenanceGuild();
+    await enableMaintenance(guild);
+    const built = { id: 'new1', name: 'nouveau', isThread: () => false, sets: [] };
+    built.permissionOverwrites = {
+      cache: new Map([['r1', { id: 'r1', type: OverwriteType.Role, allow: { bitfield: P.ViewChannel }, deny: { bitfield: 0n } }]]),
+      set: async (next) => { built.sets.push(next); },
+    };
+    guild.channels.cache.set('new1', built);
+    const hidden = await hideNewChannels(guild);
+    assert(hidden.hidden === 1 && built.sets[0].some((item) => item.id === '888'), 'new channel not hidden');
+    await disableMaintenance(guild);
+    assert(built.sets[1].length === 1 && built.sets[1][0].id === 'r1', 'new channel not restored');
+  });
+
   const failed = results.filter((result) => !result.ok);
-  console.log(`\n${results.length - failed.length}/${results.length} server wipe checks passed.`);
+  console.log(`\n${results.length - failed.length}/${results.length} server wipe and maintenance checks passed.`);
 
   require('node:fs').rmSync(process.env.DATA_DIR, { recursive: true, force: true });
 

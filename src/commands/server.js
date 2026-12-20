@@ -16,6 +16,7 @@ const { formatFailureMessage } = require('../utils/templateDiagnostics');
 const { listTemplates, loadTemplate } = require('../services/discordTemplateService');
 const { deleteGuildSetup, readGuildSetup } = require('../services/guildSetupStore');
 const { confirmationMatches, executeGuildWipe, planGuildWipe } = require('../services/guildWipeService');
+const { disableMaintenance, enableMaintenance, hideNewChannels, readMaintenanceState } = require('../services/maintenanceService');
 const { prepareServerSetup, runServerSetup, summarizePlan } = require('../services/serverSetupService');
 const { applyServerUpdate, prepareServerUpdate } = require('../services/serverUpdateService');
 const {
@@ -232,6 +233,14 @@ const handleSetup = async (interaction) => {
     result: { ...result, kept: prepared.resetPlan?.kept || [] },
   });
 
+  if (readMaintenanceState(interaction.guildId)) {
+    const hidden = await hideNewChannels(interaction.guild);
+    resultEmbed.addFields({
+      name: '🔧 Maintenance',
+      value: `${hidden.hidden} nouveaux salons masqués jusqu'à \`/server maintenance etat:Désactiver\`.`,
+    });
+  }
+
   try {
     await button.editReply({ content: '', embeds: [resultEmbed], components: [] });
   } catch (error) {
@@ -296,7 +305,13 @@ const handleWipe = async (interaction) => {
     return;
   }
 
-  const plan = planGuildWipe(guild, { includeRoles, protectedGuildIds: config.protectedGuildIds });
+  const maintenance = readMaintenanceState(guild.id);
+  const maintenanceChannel = maintenance?.maintenanceChannelId ? guild.channels.cache.get(maintenance.maintenanceChannelId) : null;
+  const plan = planGuildWipe(guild, {
+    includeRoles,
+    protectedGuildIds: config.protectedGuildIds,
+    keepChannelIds: maintenanceChannel ? [maintenanceChannel.id] : [],
+  });
 
   if (!plan.ok) {
     await interaction.reply({ content: plan.errors.join('\n'), ...ephemeral });
@@ -318,7 +333,9 @@ const handleWipe = async (interaction) => {
     lines.push(`🔒 Salons imposés par le mode Communauté, que Discord interdit de supprimer : ${listNames(plan.communityChannels)}.`);
   }
 
-  lines.push('', `Un salon **#général** vide sera recréé à la fin. Tu as ${CONFIRM_TIMEOUT_MS / 60000} minutes pour confirmer.`);
+  lines.push('', maintenanceChannel
+    ? `🔧 Maintenance active : le salon **#${maintenanceChannel.name}** est conservé. Tu as ${CONFIRM_TIMEOUT_MS / 60000} minutes pour confirmer.`
+    : `Un salon **#général** vide sera recréé à la fin. Tu as ${CONFIRM_TIMEOUT_MS / 60000} minutes pour confirmer.`);
 
   const buttons = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('server-wipe:confirm').setLabel('Tout effacer').setStyle(ButtonStyle.Danger),
@@ -346,7 +363,12 @@ const handleWipe = async (interaction) => {
     return;
   }
 
-  await button.update({ content: '🗑️ Effacement en cours… Le compte rendu sera posté dans le nouveau #général.', components: [] });
+  await button.update({
+    content: maintenanceChannel
+      ? '🗑️ Effacement en cours… Le compte rendu te sera envoyé en message privé.'
+      : '🗑️ Effacement en cours… Le compte rendu sera posté dans le nouveau #général.',
+    components: [],
+  });
 
   logger.warn('Server wipe started', {
     guildId: guild.id,
@@ -357,6 +379,7 @@ const handleWipe = async (interaction) => {
 
   const result = await executeGuildWipe(plan, {
     keepChannelId: interaction.channelId,
+    recreateChannel: !maintenanceChannel,
     reason: `Server builder: full wipe by ${interaction.user.tag}`,
   });
 
@@ -381,9 +404,86 @@ const handleWipe = async (interaction) => {
 
   if (result.freshChannel) {
     await result.freshChannel.send({ content: report.join('\n'), allowedMentions: { users: [interaction.user.id] } }).catch(() => null);
-  } else {
-    await button.editReply({ content: report.join('\n') }).catch(() => null);
+    return;
   }
+
+  // In maintenance the report stays private: the maintenance channel is public.
+  const sent = await button.editReply({ content: report.join('\n') }).then(() => true).catch(() => false)
+    || await interaction.user.send({ content: report.join('\n') }).then(() => true).catch(() => false);
+
+  if (!sent) {
+    logger.warn('Server wipe report could not be delivered', { guildId: guild.id });
+  }
+};
+
+const handleMaintenance = async (interaction) => {
+  if (!await checkBuilderAccess(interaction, 'gérer la maintenance')) {
+    return;
+  }
+
+  const { guild } = interaction;
+  const enable = interaction.options.getString('etat') === 'on';
+  const me = guild.members.me;
+
+  if (!me?.permissions?.has(PermissionFlagsBits.ManageChannels) || !me?.permissions?.has(PermissionFlagsBits.ManageRoles)) {
+    await interaction.reply({ content: 'Le bot a besoin des permissions Gérer les salons et Gérer les rôles.', ...ephemeral });
+    return;
+  }
+
+  await interaction.deferReply(ephemeral);
+
+  if (!enable) {
+    const result = await disableMaintenance(guild, { userTag: interaction.user.tag });
+
+    if (result.errors) {
+      await interaction.editReply({ content: result.errors.join('\n') });
+      return;
+    }
+
+    const lines = [
+      result.ok ? '✅ **Maintenance terminée.** Les salons sont de nouveau visibles.' : '⚠️ **Maintenance terminée avec des erreurs.**',
+      `Salons restaurés : ${result.restored}${result.missing ? ` · ${result.missing} supprimés entre-temps (ignorés)` : ''}.`,
+    ];
+
+    if (result.failed.length) {
+      lines.push(`Non restaurés : ${listNames(result.failed)}. Relance \`/server maintenance etat:off\` pour réessayer.`);
+    }
+
+    await interaction.editReply({ content: lines.join('\n') }).catch(() => null);
+    return;
+  }
+
+  const result = await enableMaintenance(guild, {
+    message: interaction.options.getString('message')?.trim() || undefined,
+    userTag: interaction.user.tag,
+  });
+
+  if (result.errors) {
+    await interaction.editReply({ content: result.errors.join('\n') });
+    return;
+  }
+
+  const lines = [
+    result.ok ? '🔧 **Maintenance activée.**' : '⚠️ **Maintenance activée avec des erreurs.**',
+    `Salons masqués : ${result.hidden - result.failed.length}/${result.hidden}.`,
+    result.maintenanceChannel ? `Salon d'information : <#${result.maintenanceChannel.id}>.` : '',
+    'Toujours visibles : toi, les rôles au-dessus du bot et le bot.',
+  ];
+
+  if (result.community.length) {
+    lines.push(`Salons Communauté laissés tels quels : ${listNames(result.community)}.`);
+  }
+
+  if (result.adminRoles.length) {
+    lines.push(`⚠️ Ces rôles ont la permission Administrateur et voient tout quand même : ${listNames(result.adminRoles)}.`);
+  }
+
+  if (result.failed.length) {
+    lines.push(`Non masqués : ${listNames(result.failed)}.`);
+  }
+
+  lines.push('', 'Tu peux maintenant `/server effacer` puis `/server setup`. Termine avec `/server maintenance etat:off`.');
+  await interaction.editReply({ content: lines.filter(Boolean).join('\n') });
 };
 
 const handleModify = async (interaction) => {
@@ -576,6 +676,19 @@ module.exports = {
         .setDescription('Supprimer aussi ce qui n\'est plus dans le modèle (par défaut : non).')
         .setRequired(false)))
     .addSubcommand((subcommand) => subcommand
+      .setName('maintenance')
+      .setDescription('Masquer tous les salons aux membres pendant un rebuild, puis tout rétablir.')
+      .addStringOption((option) => option
+        .setName('etat')
+        .setDescription('Activer ou désactiver la maintenance.')
+        .setRequired(true)
+        .addChoices({ name: 'Activer', value: 'on' }, { name: 'Désactiver', value: 'off' }))
+      .addStringOption((option) => option
+        .setName('message')
+        .setDescription('Texte affiché dans le salon maintenance (sinon un message par défaut).')
+        .setRequired(false)
+        .setMaxLength(1000)))
+    .addSubcommand((subcommand) => subcommand
       .setName('effacer')
       .setDescription('Supprimer TOUS les salons (et les rôles) du serveur. Définitif.')
       .addStringOption((option) => option
@@ -627,6 +740,9 @@ module.exports = {
         return;
       case 'modifier':
         await handleModify(interaction);
+        return;
+      case 'maintenance':
+        await handleMaintenance(interaction);
         return;
       case 'effacer':
         await handleWipe(interaction);

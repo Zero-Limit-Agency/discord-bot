@@ -18,7 +18,7 @@ const normalizeName = (value) => String(value || '').trim().toLowerCase();
 
 const confirmationMatches = (guild, typed) => Boolean(guild?.name) && normalizeName(typed) === normalizeName(guild.name);
 
-const planGuildWipe = (guild, { includeRoles = true, protectedGuildIds = [] } = {}) => {
+const planGuildWipe = (guild, { includeRoles = true, protectedGuildIds = [], keepChannelIds = [] } = {}) => {
   const errors = [];
 
   if (protectedGuildIds.includes(String(guild.id))) {
@@ -28,7 +28,9 @@ const planGuildWipe = (guild, { includeRoles = true, protectedGuildIds = [] } = 
   const channels = Array.from(guild.channels.cache.values())
     .filter((channel) => channel && !channel.isThread?.());
   const protectedChannelIds = new Set([guild.rulesChannelId, guild.publicUpdatesChannelId].filter(Boolean));
-  const deletableChannels = channels.filter((channel) => !protectedChannelIds.has(channel.id));
+  const kept = new Set(keepChannelIds.filter(Boolean));
+  const deletableChannels = channels.filter((channel) => !protectedChannelIds.has(channel.id) && !kept.has(channel.id));
+  const keptChannels = channels.filter((channel) => kept.has(channel.id));
   const communityChannels = channels.filter((channel) => protectedChannelIds.has(channel.id));
 
   const roles = Array.from(guild.roles.cache.values())
@@ -42,6 +44,7 @@ const planGuildWipe = (guild, { includeRoles = true, protectedGuildIds = [] } = 
     guild,
     channels: deletableChannels,
     communityChannels,
+    keptChannels,
     roles: deletableRoles,
     skippedRoles,
   };
@@ -62,7 +65,7 @@ const deleteAll = async (items, reason) => {
   return results;
 };
 
-const executeGuildWipe = async (plan, { keepChannelId = null, reason = 'Server builder: full wipe' } = {}) => {
+const executeGuildWipe = async (plan, { keepChannelId = null, recreateChannel = true, reason = 'Server builder: full wipe' } = {}) => {
   // The channel the command was typed in goes last, so progress can still be shown there.
   const ordered = [
     ...plan.channels.filter((channel) => channel.type !== ChannelType.GuildCategory && channel.id !== keepChannelId),
@@ -77,7 +80,7 @@ const executeGuildWipe = async (plan, { keepChannelId = null, reason = 'Server b
   let freshChannel = null;
 
   try {
-    freshChannel = await plan.guild.channels.create({ name: AFTER_WIPE_CHANNEL_NAME, type: ChannelType.GuildText, reason });
+    freshChannel = !recreateChannel ? null : await plan.guild.channels.create({ name: AFTER_WIPE_CHANNEL_NAME, type: ChannelType.GuildText, reason });
   } catch (error) {
     logger.warn('Fresh channel could not be created after wipe', { guildId: plan.guild.id, error: error.message });
   }
