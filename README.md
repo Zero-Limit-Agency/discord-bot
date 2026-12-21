@@ -52,6 +52,7 @@ Environment variables always take priority over what the server builder saved.
 | `/server setup template: [style] [couleur] [reset] [rollback]` | Staff with Manage Server | Build the server (roles, categories, channels, permissions, messages, server settings) after a confirmation button. |
 | `/server modifier [demande] [template] [style] [couleur] [supprimer]` | Staff with Manage Server | Change a server the bot built: preview of what will be created, changed and removed, then a confirmation button. |
 | `/server status` | Staff | Show what was built on this server and which bot features are bound to it. |
+| `/fonctions voir / reglement / staff / tickets / logs / bienvenue / compteur / vocal / retirer` | Manage Server | Turn the bot's features on in an existing server, without rebuilding it. See "Server not built by the bot". |
 | `/config voir / couleur / nom / pied / logo / profil / bienvenue / site / langue / reinitialiser` | Manage Server | This server's own name, color, footer, logo, welcome message, watched site and language. Panels already posted are updated. `profil` changes the bot's own name, avatar and banner on this server. |
 | `/build prompt: [file]` | Staff | Generate a draft template with AI from a request ("fais un Discord pour…"). Drafts appear in `/server templates`. |
 | `/youtube ajouter / retirer / liste / tester` | Manage Server | Post this server's chosen YouTube channels' new videos and Shorts in a channel, with an optional role ping. |
@@ -100,6 +101,16 @@ AI drafts from `/build` are saved in `templates/drafts/`. After the AI answers, 
 - `style:` / `couleur:` restyle or recolor everything already built; `template:` switches to another template.
 - Objects deleted by hand are recreated. Objects no longer in the template are listed and kept, unless you set `supprimer:True` (the confirmation button then says how many will be deleted).
 - Channels, tickets and temporary voice channels the bot did not create from the template are never touched, and permission overwrites added by hand are kept. Each channel gets at most one edit (Discord limits renames to two per 10 minutes per channel).
+
+### Server not built by the bot
+`/fonctions` wires the bot's features to channels and roles that already exist, one at a time. Nothing is created, renamed or deleted, except the ticket panel message.
+- `reglement salon: message: role: [emoji]`: members who react to the rules message (link or ID) with the emoji (✅ by default) get the role. The bot adds its reaction.
+- `staff roles:`: role mentions or IDs that see tickets and pass staff checks.
+- `tickets panneau: categorie: [transcripts] [dernier_numero]`: posts the ticket button in `panneau`; tickets open in `categorie`, transcripts go to `transcripts` and by DM with a rating. `dernier_numero` continues the numbering of a previous ticket bot.
+- `logs salon: [tout]`, `bienvenue salon:`: server logs and welcome message.
+- `compteur salon: [type] [format]`: a voice channel renamed with a live count (`{count}`), at most every few minutes (Discord limit).
+- `vocal salon: [mode] [nom] [places]`: joining the channel creates a temporary voice room in the same category, numbered (`{n}`) or named after the member (`{user}`).
+- `retirer salon:` removes the features of a channel; `voir` lists what is on.
 
 ### One bot, many servers
 - `/config` sets each server's own name, color (hex or theme: bleu, rouge, violet, vert, orange, rose, turquoise, or, sombre), footer, logo, welcome title/message/banner and the site watched by its status channel. Changing the color can also recolor the roles built by the bot.

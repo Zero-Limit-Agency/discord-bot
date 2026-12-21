@@ -581,6 +581,92 @@ const main = async () => {
     assert(!readGuildProfile(guild.id), 'bot profile leaked into the embed profile');
   });
 
+  await check('/fonctions connects features to an existing server without rebuilding it', async () => {
+    const { guild } = createFakeGuild();
+    guild.id = '523456789012345678';
+    guild.name = 'NOW Test';
+    assert(!readGuildSetup(guild.id), 'test guild already has a setup');
+    const reacted = [];
+    const rulesMessage = { id: '600000000000000001', url: 'https://discord.com/channels/x/y/z', react: async (emoji) => reacted.push(emoji) };
+    const rules = { id: '600000000000000010', name: 'règlement', messages: { fetch: async (id) => (id === rulesMessage.id ? rulesMessage : null) } };
+    const member = { id: '600000000000000020', editable: true, toString: () => '<@&600000000000000020>' };
+    const staffA = '600000000000000021';
+    const staffB = '600000000000000022';
+    guild.roles.cache.set(member.id, member);
+    guild.roles.cache.set(staffA, { id: staffA });
+    guild.roles.cache.set(staffB, { id: staffB });
+    const office = { id: '600000000000000030', name: '👑・Office', parentId: '600000000000000031', toString: () => '<#office>' };
+    const counter = { id: '600000000000000040', name: 'Membres', toString: () => '<#counter>' };
+    const logs = { id: '600000000000000050', name: 'logs', toString: () => '<#logs>' };
+
+    const run = async (subcommand, values = {}) => {
+      const replies = [];
+      await require('../src/commands/fonctions').execute({
+        guild,
+        guildId: guild.id,
+        inGuild: () => true,
+        member: { permissions: allowAll, displayName: 'Fr33z3r' },
+        user: { id: '42', tag: 'owner' },
+        options: {
+          getSubcommand: () => subcommand,
+          getString: (key) => values[key] ?? null,
+          getChannel: (key) => values[key] ?? null,
+          getRole: (key) => values[key] ?? null,
+          getInteger: (key) => values[key] ?? null,
+          getBoolean: (key) => values[key] ?? null,
+        },
+        deferReply: async () => {},
+        reply: async (payload) => replies.push(payload),
+        editReply: async (payload) => replies.push(payload),
+      });
+      return replies.at(-1);
+    };
+
+    // Refusals change nothing.
+    assert((await run('reglement', { salon: rules, message: '999999999999999999', role: member })).content.includes('introuvable'), 'unknown message accepted');
+    assert((await run('reglement', { salon: rules, message: rulesMessage.id, role: { ...member, editable: false } })).content.includes('au-dessus'), 'role above the bot accepted');
+    assert(!readGuildSetup(guild.id), 'a refused change created a setup');
+
+    const ok = await run('reglement', { salon: rules, message: `https://discord.com/channels/${guild.id}/${rules.id}/${rulesMessage.id}`, role: member });
+    assert(ok.content.startsWith('✅') && reacted.join() === '✅', JSON.stringify(ok));
+    let setup = readGuildSetup(guild.id);
+    assert(setup.adopted === true && setup.bindings.memberRoleId === member.id, JSON.stringify(setup.bindings));
+    assert(JSON.stringify(setup.bindings.rulesReaction) === JSON.stringify({ channelId: rules.id, messageId: rulesMessage.id, emoji: '✅' }), 'rules reaction');
+
+    await run('staff', { roles: `<@&${staffA}> <@&${staffB}> <@&123456789012345678>` });
+    await run('logs', { salon: logs });
+    await run('bienvenue', { salon: logs });
+    await run('vocal', { salon: office, mode: 'numerote' });
+    assert((await run('vocal', { salon: office, mode: 'perso', nom: 'Salon' })).content.includes('{user}'), 'personal name without {user} accepted');
+    assert((await run('compteur', { salon: counter, format: 'Membres' })).content.includes('{count}'), 'counter without {count} accepted');
+    await run('compteur', { salon: counter });
+    setup = readGuildSetup(guild.id);
+    assert(JSON.stringify(setup.bindings.staffRoleIds) === JSON.stringify([staffA, staffB]), `staff ${setup.bindings.staffRoleIds}`);
+    assert(setup.bindings.logsChannelId === logs.id && setup.bindings.logEverything === true && setup.bindings.welcomeChannelId === logs.id, 'logs / welcome');
+    const hub = setup.features.tempVoiceHubs[0];
+    assert(setup.features.tempVoiceHubs.length === 1 && hub.nameFormat === '👑・Office {n}' && hub.categoryId === office.parentId, JSON.stringify(hub));
+    assert(setup.features.counters[0].format === '👥・Membres : {count}' && setup.features.counters[0].kind === 'members', 'counter');
+
+    // Same channel again: replaced, not duplicated.
+    await run('vocal', { salon: office, mode: 'numerote', nom: '👑・Bureau', places: 4 });
+    setup = readGuildSetup(guild.id);
+    assert(setup.features.tempVoiceHubs.length === 1 && setup.features.tempVoiceHubs[0].nameFormat === '👑・Bureau {n}' && setup.features.tempVoiceHubs[0].userLimit === 4, 'hub not replaced');
+
+    // Tickets keep the old numbering.
+    const panel = { id: '600000000000000060', name: 'tickets', toString: () => '<#tickets>' };
+    const category = { id: '600000000000000061', name: 'Tickets' };
+    const tickets = await run('tickets', { panneau: panel, categorie: category, transcripts: logs, dernier_numero: 350 });
+    setup = readGuildSetup(guild.id);
+    assert(setup.ticketCounter === 350 && tickets.content.includes('#0351'), tickets.content);
+    assert(setup.features.ticketPanels.length === 1 && setup.features.ticketPanels[0].categoryId === category.id && setup.bindings.transcriptsChannelId === logs.id, 'ticket panel');
+
+    assert((await run('retirer', { salon: office })).content.startsWith('✅') && !readGuildSetup(guild.id).features.tempVoiceHubs.length, 'hub not removed');
+    assert(!(await run('retirer', { salon: office })).content.startsWith('✅'), 'second removal reported as done');
+    const summary = await run('voir');
+    assert(JSON.stringify(summary.embeds[0]).includes(staffA), 'summary misses the staff');
+    assert(readGuildSetup(guild.id).bindings.memberRoleId === member.id, 'earlier bindings lost');
+  });
+
   await check('server update: a fresh build has no diff; style, AI edit, removal and manual deletions stay coherent', async () => {
     const { guild, calls } = createFakeGuild({ community: true });
     const prepared = await prepareServerSetup({ guild, templateSlug: 'communaute-esport', theme: 'violet' });
