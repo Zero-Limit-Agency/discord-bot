@@ -16,3 +16,8 @@ debug/live-runs/
 debug/build-final-prompts/
 debug/build-agents/
 debug/build-quality/
+
+.env.*
+!.env.example
+templates/drafts/*
+!templates/drafts/.gitkeep

@@ -1,26 +1,7 @@
-# Passation : bot Discord Zero Limit
+# Passation Zero Limit
 
-Tu reprends le suivi du bot Discord **Zero Limit**. Une autre session Claude Code a beaucoup travaillé dessus. Voici tout ce qui a été fait, décidé et constaté, pour que tu puisses continuer sans rien redécouvrir. Réponds-moi en français.
+Les consignes actuelles figurent dans AGENTS.md et le guide de déploiement. Historique technique anonymisé.
 
-## 1. Où est le code
-
-- **Dépôt :** `Zero-Limit-Agency/discord-bot`, copie de travail dans `D:\St0ckage\Dev\discord-bot`.
-- **Branche :** `claude/kind-mayer-6sz1i1`. Pousser **uniquement** sur cette branche, **ne pas créer de pull request**.
-- **Derniers commits poussés :**
-  - `d8718ab` : multilingue ;
-  - `104f621` : mode « structure seule » et commandes réservées au propriétaire ;
-  - `e0a6c4d` : notifications YouTube (`/youtube`).
-- **Ancienne copie locale :** `D:\St0ckage\OneDrive\Documents\GitHub\discord-bot`. **Ne jamais la modifier ni la supprimer.** Le meilleur en a déjà été récupéré.
-- **Ne pas toucher** au dépôt séparé du site `z0agency`.
-- **Environnement :** Windows, PowerShell 5.1, Node 24, discord.js 14. Git n'est pas dans le PATH : il est livré avec GitHub Desktop (`%LOCALAPPDATA%\GitHubDesktop\app-*\resources\app\git\cmd\git.exe`). Les fichiers sont en CRLF.
-
-## 2. Règles à respecter
-
-- **Ne jamais afficher, copier ni committer le token** ou un autre secret du `.env`. C'est moi qui édite le `.env`. Pour vérifier une variable, vérifier seulement sa présence, jamais sa valeur.
-- **Me demander avant de supprimer quoi que ce soit** sur un serveur Discord.
-- **Aucun appel payant à l'API Claude sans mon accord.**
-- **Serveur de test :** `1583855718283477054`. **L'ancien serveur `1496726248284749904` ne doit pas être touché.**
-- **Marque :** « **Zero Limit** ». « Zero Limit Agency » n'existe plus.
 - **Couleurs :** identité sombre, premium, bleue : bleu principal `#0461EA`, bleu clair `#31A5F8`.
 - **AGENTS.md :**
   - code modulaire (commands / events / embeds / services / utils) ;
@@ -48,7 +29,7 @@ Tu reprends le suivi du bot Discord **Zero Limit**. Une autre session Claude Cod
   - Options : `style`, `couleur` (thèmes) et `fonctions`. `fonctions` vaut non par défaut, c'est-à-dire structure seule ; la valeur par défaut est réglée par `LIVE_FEATURES=false`.
 - **`/server modifier`** : modifie un serveur déjà construit, en langage naturel (`demande:`) ou via template, style ou couleur. Affiche un aperçu de ce qui sera créé, changé ou supprimé, puis demande confirmation.
 - **`/server status`** : ce qui a été construit (date en français).
-- **`/fonctions`** : branche les fonctionnalités du bot sur un serveur existant non construit par lui (règlement → rôle par réaction, staff, tickets avec reprise de la numérotation, logs, bienvenue, compteur, vocaux temporaires). Ne crée ni ne supprime aucun salon. Utilisé pour NOW eSport. `reactions` ajoute des réactions automatiques aux nouveaux messages d'un salon, `planning` règle la commande **`/planning`** (image ou fichier importé → message du planning avec les dates de la semaine, le rôle mentionné et la couleur du serveur).
+- **`/fonctions`** : branche les fonctionnalités du bot sur un serveur existant non construit par lui (règlement → rôle par réaction, staff, tickets avec reprise de la numérotation, logs, bienvenue, compteur, vocaux temporaires). Ne crée ni ne supprime aucun salon. Utilisé pour un serveur exemple. `reactions` ajoute des réactions automatiques aux nouveaux messages d'un salon, `planning` règle la commande **`/planning`** (image ou fichier importé → message du planning avec les dates de la semaine, le rôle mentionné et la couleur du serveur).
 - **`/build prompt:`** : génère un brouillon de template avec l'IA (pipeline d'agents : architecte, contenu, planificateur de fonctions, évaluateur de qualité). Les brouillons apparaissent dans `/server templates`.
 - **Profils par serveur :** chaque serveur a son propre nom, sa couleur, son pied d'embed, son logo, son message de bienvenue, son site surveillé et sa langue. Le contenu s'adapte à chaque client, pas « Zero Limit » partout.
 - **`/config`** (`voir / couleur / nom / pied / logo / profil / bienvenue / site / langue / reinitialiser`) règle ce profil (`profil` = nom, icône et bannière du bot lui-même sur le serveur, gardés par Discord). Les panneaux déjà postés sont mis à jour.

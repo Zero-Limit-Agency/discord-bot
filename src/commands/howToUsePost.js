@@ -50,7 +50,7 @@ module.exports = {
       .setDescription('The channel where the guide will be posted.')
       .setRequired(true)),
   async execute(interaction) {
-    if (!isStaffMember(interaction.member)) {
+    if (!require('../utils/permissions').isBotOwner(interaction.user?.id) && !isStaffMember(interaction.member)) {
       await interaction.reply({
         content: PERMISSION_ERROR,
         flags: MessageFlags.Ephemeral,

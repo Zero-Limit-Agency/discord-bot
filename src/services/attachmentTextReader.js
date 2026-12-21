@@ -33,36 +33,12 @@ const readAttachmentText = async (attachment) => {
     };
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), config.attachmentFetchTimeoutMs);
-
   try {
-    const response = await fetch(attachment.url, {
-      signal: controller.signal,
-      headers: {
-        accept: 'text/plain, application/json, text/markdown;q=0.9, */*;q=0.1',
-      },
+    const bytes = await require('../utils/download').download(attachment, {
+      text: true, max: config.attachmentTextMaxBytes, timeout: config.attachmentFetchTimeoutMs,
     });
-
-    if (!response.ok) {
-      return {
-        ok: false,
-        code: 'ATTACHMENT_DOWNLOAD_FAILED',
-        message: 'Attachment download failed.',
-      };
-    }
-
-    const text = await response.text();
-    const actualSize = Buffer.byteLength(text, 'utf8');
-
-    if (actualSize > config.attachmentTextMaxBytes) {
-      return {
-        ok: false,
-        code: 'ATTACHMENT_TOO_LARGE',
-        message: 'Attachment exceeds the maximum allowed size.',
-      };
-    }
-
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    const actualSize = bytes.length;
     const warnings = [];
 
     if (!text.trim()) {
@@ -72,7 +48,7 @@ const readAttachmentText = async (attachment) => {
     return {
       ok: true,
       filename: attachment.name || 'unknown-file',
-      contentType: attachment.contentType || response.headers.get('content-type') || null,
+      contentType: attachment.contentType || null,
       size: attachment.size || actualSize,
       text,
       warnings,
@@ -88,8 +64,7 @@ const readAttachmentText = async (attachment) => {
       code: error.name === 'AbortError' ? 'ATTACHMENT_TIMEOUT' : 'ATTACHMENT_READ_ERROR',
       message: 'Attachment could not be read.',
     };
-  } finally {
-    clearTimeout(timeout);
+
   }
 };
 

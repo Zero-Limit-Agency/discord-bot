@@ -28,6 +28,8 @@ const dangerousPermissions = [
 ];
 
 const isSelfAssignable = (role) => Boolean(role)
+  && Boolean(role.permissions?.has)
+  && (!role.guild || (role.id !== role.guild.id && !require('../utils/permissions').getStaffRoleIds(role.guild.id).includes(role.id)))
   && !role.managed
   && role.editable
   && !dangerousPermissions.some((permission) => role.permissions.has(permission));

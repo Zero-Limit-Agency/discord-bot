@@ -165,8 +165,8 @@ const handleBotProfile = async (interaction, notes) => {
   const changes = reset ? { name: null, avatar: null, banner: null } : {};
 
   if (name) changes.name = name;
-  if (image) changes.avatar = image.url;
-  if (banner) changes.banner = banner.url;
+  if (image) changes.avatar = await require('../utils/download').download(image);
+  if (banner) changes.banner = await require('../utils/download').download(banner);
 
   if (useServerIcon) {
     changes.avatar = guild.iconURL({ extension: 'png', size: 1024 });
@@ -450,7 +450,7 @@ module.exports = {
       return;
     }
 
-    if (!canConfigure(interaction.member)) {
+    if (!require('../utils/permissions').isBotOwner(interaction.user?.id) && !canConfigure(interaction.member)) {
       await interaction.reply({ content: 'Il faut la permission **Gérer le serveur**.', ...ephemeral });
       return;
     }

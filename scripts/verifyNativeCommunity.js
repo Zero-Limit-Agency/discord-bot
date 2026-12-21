@@ -111,7 +111,7 @@ const createFakeGuild = ({ community = true, onboardingFailsWhenEnabled = false 
       cache: roles,
       fetch: async (id) => (id ? roles.get(id) || null : roles),
       create: async (options) => {
-        const role = { id: nextId(), name: options.name, delete: async () => roles.delete(role.id) };
+        const role = { id: nextId(), name: options.name, editable: true, permissions: { has: () => false }, delete: async () => roles.delete(role.id) };
         roles.set(role.id, role);
         return role;
       },

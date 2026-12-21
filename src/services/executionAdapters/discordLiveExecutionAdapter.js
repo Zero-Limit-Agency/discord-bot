@@ -517,7 +517,13 @@ const createLiveDiscordExecutionAdapter = (guild) => ({
       };
     }
 
-    const onboarding = toOnboardingPayload(payload, resolveRole, resolveChannel);
+    const onboarding = toOnboardingPayload(payload, ref => {
+      const id = resolveRole(ref);
+      if (!require('../rolePanelService').isSelfAssignable(guild.roles.cache.get(id))) {
+        throw new Error('Rôle non autorisé dans le parcours d’accueil.');
+      }
+      return id;
+    }, resolveChannel);
 
     try {
       await guild.editOnboarding({ ...onboarding, reason: 'Template creation: onboarding' });

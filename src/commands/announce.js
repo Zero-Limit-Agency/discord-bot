@@ -90,7 +90,7 @@ module.exports = {
         { name: '@here', value: 'here' },
       )),
   async execute(interaction) {
-    if (!isStaffMember(interaction.member)) {
+    if (!require('../utils/permissions').isBotOwner(interaction.user?.id) && !isStaffMember(interaction.member)) {
       await interaction.reply({
         content: ANNOUNCE_PERMISSION_ERROR,
         flags: MessageFlags.Ephemeral,

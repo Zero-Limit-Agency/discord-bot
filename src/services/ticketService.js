@@ -120,12 +120,16 @@ const rateTicket = async (interaction) => {
   const guild = interaction.client.guilds.cache.get(guildId);
   const language = resolveGuildLanguage(guild);
 
-  // Answered first, without the buttons: a ticket is rated once.
-  await interaction.update({ content: `${t(language, 'ticket.rateThanks')} ${'⭐'.repeat(rating)}`, components: [] });
+  if (interaction.guildId || !guild || !Number.isInteger(rating) || rating < 1 || rating > MAX_RATING) return;
 
   try {
     const staffMessage = await guild.channels.cache.get(channelId).messages.fetch(messageId);
-    const embed = EmbedBuilder.from(staffMessage.embeds[0])
+    const original = staffMessage.embeds[0];
+    const fields = original?.data?.fields;
+    if (staffMessage.author?.id !== guild.members.me.id || fields?.length !== 3
+      || fields[0].value !== '<@' + interaction.user.id + '>') return;
+    await interaction.update({ content: t(language, 'ticket.rateThanks') + ' ' + '⭐'.repeat(rating), components: [] });
+    const embed = EmbedBuilder.from(original)
       .addFields({ name: t(language, 'ticket.rating'), value: `${'⭐'.repeat(rating)} (${rating}/${MAX_RATING})`, inline: true });
     await staffMessage.edit({ embeds: [embed] });
     logger.info('Ticket rated', { guildId, userId: interaction.user.id, rating });
@@ -169,7 +173,7 @@ const buildTranscript = async (channel, language = resolveGuildLanguage(channel?
   let before;
 
   while (messages.length < TRANSCRIPT_MESSAGE_LIMIT) {
-    const batch = await channel.messages.fetch({ limit: 100, before }).catch(() => null);
+    const batch = await channel.messages.fetch({ limit: 100, before });
 
     if (!batch || !batch.size) {
       break;
@@ -188,11 +192,20 @@ const buildTranscript = async (channel, language = resolveGuildLanguage(channel?
     .map((message) => formatTranscriptLine(message, language));
 };
 
-const openTicket = async (interaction) => {
+const opening = new Set();
+const openTicket = async interaction => {
+  const key = interaction.guild.id + ':' + interaction.user.id;
+  if (opening.has(key)) return interaction.deferUpdate?.();
+  opening.add(key);
+  try { return await createTicket(interaction); }
+  finally { opening.delete(key); }
+};
+
+const createTicket = async (interaction) => {
   const guild = interaction.guild;
   const features = getGuildFeatures(guild.id);
   const panel = (features.ticketPanels || []).find((entry) => entry.channelId === interaction.channelId)
-    || (features.ticketPanels || [])[0];
+    || null;
 
   if (!panel) {
     await interaction.reply({ content: tell(interaction, 'ticket.notConfigured'), flags: MessageFlags.Ephemeral });
@@ -354,7 +367,11 @@ const confirmCloseTicket = async (interaction) => {
     const transcriptFile = () => new AttachmentBuilder(transcript, { name: `${ticketFileName(number, premium)}.txt` });
 
     // Staff copy: the transcripts channel when there is one, else the logs.
-    const staffChannel = getBoundChannel(guild, 'transcriptsChannelId') || getBoundChannel(guild, 'logsChannelId');
+    const key = getGuildBinding(guild.id, 'transcriptsChannelId') ? 'transcriptsChannelId' : 'logsChannelId';
+    const staffChannel = getBoundChannel(guild, key);
+    if (getGuildBinding(guild.id, key) && !require('../utils/privateChannel')(guild, staffChannel)) {
+      throw new Error('Destination privée indisponible.');
+    }
     const staffMessage = await postToStaff(guild, staffChannel, {
       embeds: [
         ticketEmbed(guild, premium)
@@ -367,6 +384,7 @@ const confirmCloseTicket = async (interaction) => {
       ],
       files: [transcriptFile()],
     });
+    if (staffChannel && !staffMessage) throw new Error('Archive non livrée.');
     await sendTranscriptToOwner(guild, ownerId, {
       embeds: [
         ticketEmbed(guild, premium)
@@ -381,7 +399,9 @@ const confirmCloseTicket = async (interaction) => {
       components: staffMessage ? [ratingButtons(guild, staffChannel, staffMessage)] : [],
     });
   } catch (error) {
-    logger.warn('Ticket transcript failed', { guildId: guild.id, channelId: channel.id, error: error.message });
+    closingChannels.delete(channel.id);
+    await interaction.followUp?.({ content: 'Archivage impossible, le ticket reste ouvert.', flags: MessageFlags.Ephemeral });
+    return logger.warn('Ticket transcript failed', { guildId: guild.id, channelId: channel.id, error: error.message });
   }
 
   logger.info('Ticket closed', { guildId: interaction.guildId, channelId: channel.id, userId: interaction.user.id });

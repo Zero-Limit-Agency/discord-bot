@@ -4,7 +4,7 @@ const { MessageFlags } = require('discord.js');
 const logger = require('../utils/logger');
 const { findComponentHandler } = require('../components');
 const { isHomeGuild } = require('../utils/homeGuild');
-const config = require('../config');
+
 const { isBotOwner } = require('../utils/permissions');
 const { logCommand } = require('../services/serverLogService');
 
@@ -66,7 +66,7 @@ module.exports = {
         return;
       }
 
-      if (config.botOwnerIds.length && !isBotOwner(interaction.user?.id)) {
+      if (!isBotOwner(interaction.user?.id)) {
         await interaction.respond([]).catch(() => null);
         return;
       }
@@ -103,7 +103,7 @@ module.exports = {
       return;
     }
 
-    logCommand(interaction);
+
     const command = interaction.client.commands.get(interaction.commandName);
 
     if (!command) {
@@ -114,7 +114,7 @@ module.exports = {
     // With BOT_OWNER_IDS, every command belongs to the bot owners only, on
     // every server (even the owner of a client server after the transfer).
     // Member buttons and menus (tickets, roles) are components, not commands.
-    if (config.botOwnerIds.length && !isBotOwner(interaction.user?.id)) {
+    if (!isBotOwner(interaction.user?.id)) {
       await interaction.reply({
         content: 'Les commandes de ce bot sont réservées à son propriétaire.',
         flags: MessageFlags.Ephemeral,
@@ -127,6 +127,7 @@ module.exports = {
       return;
     }
 
+    logCommand(interaction);
     // Commands are registered for servers only; this guards older registrations.
     if (!interaction.guildId) {
       await interaction.reply({
@@ -149,7 +150,7 @@ module.exports = {
     }
 
     try {
-      await command.execute(interaction);
+      await require('../services/ai/aiClient').withBudget(() => command.execute(interaction));
       logger.info('Slash command executed', {
         command: interaction.commandName,
         userId: interaction.user.id,

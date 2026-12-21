@@ -65,7 +65,11 @@ const fetchSiteStatus = async (url = config.siteStatusUrl) => {
   }
 
   try {
+    const target = new URL(url);
+    if (target.protocol !== 'https:' || target.username || target.password || target.port
+      || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(target.hostname) || /\.(localhost|internal|local)$/i.test(target.hostname)) return null;
     const response = await fetch(url, {
+      redirect: 'error',
       headers: {
         'user-agent': 'zero-limit-discord-bot',
         accept: 'application/json, text/plain;q=0.9, */*;q=0.8',

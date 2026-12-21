@@ -94,7 +94,7 @@ module.exports = {
 
     try {
       const message = await channel.send(buildPlanningPayload({
-        attachment,
+        attachment: { ...attachment, url: await require('../utils/download').download(attachment, { pdf: true }) },
         week,
         roleId: role?.id,
         update: interaction.options.getBoolean('mise_a_jour') === true,

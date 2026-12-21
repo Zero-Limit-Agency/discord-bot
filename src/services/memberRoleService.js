@@ -33,7 +33,7 @@ const giveMemberRole = async (member, { acceptedRules = false } = {}) => {
 
   const role = guild.roles.cache.get(roleId);
 
-  if (!role?.editable) {
+  if (!require('../services/rolePanelService').isSelfAssignable(role)) {
     logger.warn('Member role not found or above the bot', { guildId: guild.id, roleId });
     return false;
   }
