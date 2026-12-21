@@ -9,6 +9,11 @@ const remote = require('../src/services/store/supabase');
 const { inventory, transfer } = require('./importData');
 
 async function check() {
+  const { parseArgs } = require('./liveSetup');
+  const args = ['--guild', '10000000000000001', '--template', 'fictif', '--reset'];
+  assert.equal(parseArgs(args).check, true);
+  assert.throws(() => parseArgs([...args, '--apply']), /confirm/);
+  assert.equal(parseArgs([...args, '--apply', '--confirm', args[1]]).check, false);
   const rows = new Map();
   const objects = new Map();
   const transport = async (url, { method, body }) => {
@@ -36,6 +41,16 @@ async function check() {
     storage.saveBanner(id, id + '.png', Buffer.from(id));
   }
   assert.equal(storage.banner(a, b + '.png'), null);
+  const drafts = require('../src/services/draftTemplateStore');
+  const templates = require('../src/services/discordTemplateService');
+  drafts.inGuild(a, () => drafts.saveDraftTemplate({ name: 'Isolated' }));
+  assert(drafts.inGuild(a, () => templates.listTemplates().some(entry => entry.slug === 'isolated')));
+  assert(!drafts.inGuild(b, () => templates.listTemplates().some(entry => entry.slug === 'isolated')));
+  const raw = { guildId: a, custom: 'preserved', branding: { extra: 'preserved' } };
+  storage.put(a, 'guild-profiles', raw);
+  require('../src/services/guildProfileStore').updateGuildProfile(a, draft => ({ ...draft, language: 'fr' }));
+  assert.equal(storage.get(a, 'guild-profiles').custom, 'preserved');
+  assert.equal(storage.get(a, 'guild-profiles').branding.extra, 'preserved');
   const items = inventory(root);
   const { disable } = require('../src/services/directCommands');
   disable(a, 'tickets', { id: a });

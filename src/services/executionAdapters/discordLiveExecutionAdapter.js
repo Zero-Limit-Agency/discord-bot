@@ -292,7 +292,7 @@ const createLiveDiscordExecutionAdapter = (guild) => ({
         };
       }
 
-      const createdCategory = await guild.channels.create({
+      const createdCategory = await require('../maintenanceService').createTemplateChannel(guild, {
         name: payload.name,
         type: ChannelType.GuildCategory,
         position: payload.position,
@@ -341,7 +341,7 @@ const createLiveDiscordExecutionAdapter = (guild) => ({
       const isVoiceLike = voiceLikeChannelTypes.has(type);
       const name = String(payload.name || '').replace(/\{count\}/g, String(counterValue(guild, payload.counter)));
 
-      const createdChannel = await guild.channels.create({
+      const createdChannel = await require('../maintenanceService').createTemplateChannel(guild, {
         name,
         type,
         topic: isVoiceLike ? undefined : payload.topic,

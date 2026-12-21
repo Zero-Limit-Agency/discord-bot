@@ -1,80 +1,22 @@
-const {
-  MessageFlags,
-  PermissionFlagsBits,
-  SlashCommandBuilder,
-} = require('discord.js');
-const {
-  randomUUID,
-} = require('node:crypto');
+const { MessageFlags, PermissionFlagsBits, SlashCommandBuilder } = require('discord.js');
+const { randomUUID } = require('node:crypto');
 const config = require('../config');
-const {
-  canUseServerBuilder,
-  isStaffMember,
-} = require('../utils/permissions');
+const { canUseServerBuilder, isStaffMember } = require('../utils/permissions');
 const logger = require('../utils/logger');
-const {
-  buildLmStudioRequest,
-} = require('../services/lmStudioRequestBuilder');
-const {
-  readAttachmentText,
-} = require('../services/attachmentTextReader');
-const {
-  generateText: callLmStudio,
-  isAiConfigured,
-} = require('../services/ai/aiClient');
-const {
-  runBuildAgentPipeline,
-  logBuildRuntimeDiagnosticsOnce,
-} = require('../services/buildAgents/buildAgentPipeline');
-const {
-  inferTemplateStatus,
-  uniqueDiagnostics,
-} = require('../utils/templateDiagnostics');
-const {
-  normalizeBuildBrief,
-  writeNormalizedBriefDebugFile,
-} = require('../services/buildBriefNormalizer');
-const {
-  createBuildJob,
-  getBuildJob,
-  recordBuildProgress,
-  updateBuildJob,
-} = require('../services/buildJobService');
-const {
-  createBuildProgressReporter,
-} = require('../services/buildProgressReporter');
+const { buildLmStudioRequest } = require('../services/lmStudioRequestBuilder');
+const { readAttachmentText } = require('../services/attachmentTextReader');
+const { isAiConfigured } = require('../services/ai/aiClient');
+const { logBuildRuntimeDiagnosticsOnce } = require('../services/buildAgents/buildAgentPipeline');
+const { inferTemplateStatus, uniqueDiagnostics } = require('../utils/templateDiagnostics');
+const { normalizeBuildBrief, writeNormalizedBriefDebugFile } = require('../services/buildBriefNormalizer');
+const { createBuildJob, getBuildJob, updateBuildJob } = require('../services/buildJobService');
+const { createBuildProgressReporter } = require('../services/buildProgressReporter');
 const path = require('node:path');
-const {
-  writeLmStudioRawResponseDebugFile,
-  writeBuildCrashDebugFile,
-} = require('../services/buildDebugFiles');
-const {
-  createPermissionOverviewEmbed,
-  createPostBuildPreviewEmbed,
-  createPostBuildExecutionPlanEmbed,
-  createPostBuildDryRunEmbed,
-  createProcessingFallbackEmbed,
-  createReportErrorEmbed,
-  createTimeoutEmbed,
-  countEmbedsCharacters,
-  resolveBuildDebugFolder,
-  createMultiAgentFailureEmbed,
-  createBuildEmbed,
-  logEmbedsBeforeReply,
-  normalizeEmbedsForDiscord,
-  summarizeFatalError,
-} = require('../embeds/buildReportEmbeds');
-const {
-  extractStrictJsonObject,
-} = require('../utils/buildJsonExtraction');
-const {
-  safeCount,
-  safeNumberLabel,
-  safeString,
-} = require('../utils/buildSafeValues');
-const {
-  processTemplateCandidate,
-} = require('../services/buildTemplateProcessor');
+const { writeBuildCrashDebugFile } = require('../services/buildDebugFiles');
+const { countEmbedsCharacters, resolveBuildDebugFolder, logEmbedsBeforeReply, normalizeEmbedsForDiscord, summarizeFatalError } = require('../embeds/buildReportEmbeds');
+const { safeString } = require('../utils/buildSafeValues');
+const { generateBuild } = require('../services/generateBuild');
+const { renderBuild } = require('../embeds/renderBuild');
 
 const createBuildRunId = () => `${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`;
 
@@ -224,227 +166,13 @@ module.exports = {
         return;
       }
 
-      let lmStudio = {
-        enabled: lmStudioEnabled,
-        called: false,
-        success: false,
-        errorMessage: null,
-        durationMs: null,
-        jsonExtraction: 'Not attempted',
-        rawResponseDebugFilePath: null,
-      };
-      let generatedTemplate = null;
-      let buildReport = null;
-      let pipelineMeta = {
-        mode: buildPipelineMode,
-        agentRuns: [],
-      };
-
-      if (lmStudioEnabled) {
-        if (buildPipelineMode === 'multi') {
-          const pipelineResult = await runBuildAgentPipeline({
-            prompt,
-            attachment: attachmentContent,
-            normalizedBrief,
-            preparedBriefText: briefNormalizationResult.agentSourceText,
-            runId: buildRunId,
-            onProgress: async (event) => {
-              recordBuildProgress(buildRunId, {
-                ...event,
-                debugFolder: event.runDirectoryPath || null,
-              });
-              await progressReporter.update(event.type || 'agent-progress');
-            },
-          });
-
-          pipelineMeta = {
-            mode: 'multi',
-            agentRuns: pipelineResult.agentRuns || [],
-            debugFolderPath: pipelineResult.runDirectoryPath || null,
-          };
-          lmStudio.called = true;
-          lmStudio.durationMs = safeCount(
-            (pipelineResult.agentRuns || []).reduce((total, agentRun) => total + safeCount(agentRun.durationMs, 0), 0),
-            0,
-          );
-
-          if (!pipelineResult.ok) {
-            lmStudio.success = false;
-            lmStudio.errorMessage = `Agent "${pipelineResult.failedAgent}" failed: ${pipelineResult.error || 'Unknown error'}`;
-            lmStudio.jsonExtraction = 'Not attempted';
-
-            updateBuildJob(buildRunId, {
-              status: 'failed',
-              currentAgent: null,
-              mainError: lmStudio.errorMessage,
-              debugFolder: pipelineResult.runDirectoryPath || null,
-            });
-            await progressReporter.sendFinal({
-              embeds: [createMultiAgentFailureEmbed({
-                failedAgent: pipelineResult.failedAgent,
-                pipelineMeta,
-                lmStudio,
-              })],
-            }, [
-              'BUILD FAILED',
-              `Run: ${buildRunId}`,
-              `Agent: ${pipelineResult.failedAgent || 'unknown'}`,
-              `Cause: ${pipelineResult.error || 'Unknown error'}`,
-              `Debug: ${pipelineResult.runDirectoryPath || 'not available'}`,
-            ].join('\n'));
-            return;
-          } else {
-            lmStudio.success = true;
-            lmStudio.jsonExtraction = 'Success';
-            const processed = await processTemplateCandidate(
-              pipelineResult.finalJson,
-              pipelineResult.finalRaw,
-              normalizedBrief,
-              buildRunId,
-            );
-            generatedTemplate = processed.generatedTemplate;
-            buildReport = processed.buildReport;
-            result.skillsMeta = pipelineResult.skillsMeta || result.skillsMeta;
-          }
-        } else {
-          pipelineMeta = {
-            mode: 'single',
-            agentRuns: [],
-          };
-          lmStudio.called = true;
-
-          recordBuildProgress(buildRunId, {
-            agent: 'lm-studio',
-            status: 'running',
-            retriesUsed: 0,
-          });
-          await progressReporter.update('lm-studio-start');
-
-          const lmStudioResult = await callLmStudio(result.request.requestPayload);
-          lmStudio.durationMs = lmStudioResult.durationMs || 0;
-
-          if (!lmStudioResult.ok) {
-            lmStudio.success = false;
-            lmStudio.errorMessage = lmStudioResult.code === 'TIMEOUT'
-              ? (lmStudioResult.hasTimeoutMismatch
-                ? `LM Studio timeout mismatch detected. Effective request timeout=${safeNumberLabel(lmStudioResult.timeoutMs, 'N/A')} ms, configured LMSTUDIO_TIMEOUT_MS=${safeNumberLabel(lmStudioResult.configuredTimeoutMs, 'N/A')} ms.`
-                : 'LM Studio a mis trop de temps. Essaie un prompt plus court ou passe AI_SKILLS_MODE=minimal/off.')
-              : lmStudioResult.message;
-
-            if (lmStudioResult.code === 'TIMEOUT') {
-              updateBuildJob(buildRunId, {
-                status: 'failed',
-                currentAgent: null,
-                mainError: lmStudio.errorMessage,
-              });
-              await progressReporter.sendFinal({
-                embeds: [createTimeoutEmbed(result, lmStudio)],
-              }, `BUILD FAILED\nRun: ${buildRunId}\n${lmStudio.errorMessage}`);
-              return;
-            }
-          } else {
-            recordBuildProgress(buildRunId, {
-              agent: 'lm-studio',
-              status: 'completed',
-              retriesUsed: 0,
-            });
-            lmStudio.success = true;
-            lmStudio.rawResponseDebugFilePath = writeLmStudioRawResponseDebugFile(lmStudioResult.content);
-
-            const extracted = extractStrictJsonObject(lmStudioResult.content);
-
-            if (!extracted.ok) {
-              lmStudio.jsonExtraction = 'Failed';
-              lmStudio.errorMessage = 'LM Studio did not return usable JSON.';
-            } else {
-              lmStudio.jsonExtraction = 'Success';
-              const processed = await processTemplateCandidate(
-                extracted.json,
-                extracted.raw,
-                normalizedBrief,
-                buildRunId,
-              );
-              generatedTemplate = processed.generatedTemplate;
-              buildReport = processed.buildReport;
-            }
-          }
-        }
-      }
-
-      let embeds;
-
-      try {
-        embeds = [
-          createBuildEmbed({
-            ...result,
-            lmStudio,
-            generatedTemplate,
-            pipelineMeta,
-            briefMeta,
-          }, buildReport?.ok ? buildReport : null),
-        ];
-
-        if (buildReport?.ok) {
-          embeds.push(
-            createPostBuildPreviewEmbed(buildReport.previewResult.slug, buildReport.previewResult.plan),
-            createPostBuildExecutionPlanEmbed(
-              buildReport.executionPlanResult.slug,
-              buildReport.executionPlanResult,
-              buildReport.payloadResult,
-            ),
-            createPermissionOverviewEmbed(
-              buildReport.payloadResult.slug,
-              buildReport.payloadResult.template,
-              buildReport.payloadResult,
-              buildReport.debugReportFilePath,
-            ),
-            createPostBuildDryRunEmbed(buildReport.dryRunResult.slug, buildReport.dryRunResult),
-          );
-        } else if (generatedTemplate?.valid && generatedTemplate?.saved) {
-          embeds.push(createProcessingFallbackEmbed(
-            'POST-BUILD REPORT',
-            'The draft was saved, but at least one internal analysis step could not be completed.',
-            buildReport?.details || ['The post-build analysis pipeline did not finish.'],
-          ));
-        }
-      } catch (reportError) {
-        logger.error('Build report embed generation failed', {
-          command: 'build',
-          error: reportError.message,
-          stack: reportError.stack,
-        });
-
-        try {
-          embeds = [
-            createBuildEmbed({
-              ...result,
-              lmStudio,
-              generatedTemplate,
-              pipelineMeta,
-              briefMeta,
-            }, null),
-            createReportErrorEmbed({
-              pipelineMode: pipelineMeta?.mode,
-              generatedTemplate,
-              errorMessage: reportError.message,
-            }),
-          ];
-        } catch (fallbackReportError) {
-          logger.error('Build fallback report generation failed', {
-            command: 'build',
-            error: fallbackReportError.message,
-            stack: fallbackReportError.stack,
-          });
-
-          embeds = [
-            createReportErrorEmbed({
-              pipelineMode: pipelineMeta?.mode,
-              generatedTemplate,
-              errorMessage: fallbackReportError.message,
-            }),
-          ];
-        }
-      }
+      const generation = await generateBuild({
+        lmStudioEnabled, buildPipelineMode, prompt, attachmentContent, normalizedBrief,
+        briefNormalizationResult, buildRunId, progressReporter, result,
+      });
+      if (!generation) return;
+      const { lmStudio, generatedTemplate, buildReport, pipelineMeta } = generation;
+      const embeds = renderBuild({ result, briefMeta, ...generation });
 
       const normalizedEmbeds = normalizeEmbedsForDiscord(embeds);
 

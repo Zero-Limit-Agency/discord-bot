@@ -123,9 +123,21 @@ const readGuildProfile = (guildId) => {
 
 const writeGuildProfile = (guildId, profile, updatedBy = null) => {
 
+  const raw = storage.get(guildId, 'guild-profiles') || {};
+  const preserved = { ...raw };
+  for (const key of ['branding', 'welcome', 'language', 'site']) delete preserved[key];
+  const clean = sanitizeProfile(profile);
+  for (const [section, fields] of Object.entries({
+    branding: ['name', 'color', 'footer', 'logoUrl'],
+    welcome: ['title', 'message', 'bannerUrl', 'bannerFile', 'style', 'enabled'],
+  })) {
+    const extras = Object.fromEntries(Object.entries(raw[section] || {}).filter(([key]) => !fields.includes(key)));
+    clean[section] = { ...extras, ...clean[section] };
+  }
   const record = {
+    ...preserved,
     guildId,
-    ...sanitizeProfile(profile),
+    ...clean,
     updatedAt: new Date().toISOString(),
     updatedBy: updatedBy || profile?.updatedBy || null,
   };

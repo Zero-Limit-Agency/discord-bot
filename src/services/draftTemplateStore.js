@@ -5,13 +5,22 @@ const templatesRootPath = path.join(process.cwd(), 'templates');
 const officialTemplatesDirectoryPath = path.join(templatesRootPath, 'discord');
 const draftTemplatesDirectoryPath = path.join(templatesRootPath, 'drafts');
 
-const existingTemplateDirectories = [
+const scope = new (require('node:async_hooks').AsyncLocalStorage)();
+const inGuild = (id, task) => {
+  if (!/^[0-9]{1,25}$/.test(id)) throw new Error('Serveur de brouillon invalide.');
+  return scope.run(id, task);
+};
+const directory = () => scope.getStore()
+  ? path.join(require('../config').dataDir, 'drafts', scope.getStore())
+  : draftTemplatesDirectoryPath;
+
+const existingTemplateDirectories = () => [
   officialTemplatesDirectoryPath,
-  draftTemplatesDirectoryPath,
+  directory(),
 ];
 
 const ensureDraftDirectory = () => {
-  fs.mkdirSync(draftTemplatesDirectoryPath, { recursive: true });
+  fs.mkdirSync(directory(), { recursive: true });
 };
 
 const slugifyTemplateName = (value) => {
@@ -26,7 +35,7 @@ const slugifyTemplateName = (value) => {
   return normalized || 'untitled-template';
 };
 
-const fileExistsInAnyTemplateDirectory = (slug) => existingTemplateDirectories.some((directoryPath) => (
+const fileExistsInAnyTemplateDirectory = (slug) => existingTemplateDirectories().some((directoryPath) => (
   fs.existsSync(path.join(directoryPath, `${slug}.json`))
 ));
 
@@ -45,7 +54,7 @@ const buildUniqueSlug = (baseSlug) => {
 };
 
 const isSafeDraftPath = (filePath) => {
-  const relativePath = path.relative(draftTemplatesDirectoryPath, filePath);
+  const relativePath = path.relative(directory(), filePath);
   return relativePath && !relativePath.startsWith('..') && !path.isAbsolute(relativePath);
 };
 
@@ -57,7 +66,7 @@ const saveDraftTemplate = (template) => {
   ensureDraftDirectory();
 
   const fileName = `${slug}.json`;
-  const filePath = path.join(draftTemplatesDirectoryPath, fileName);
+  const filePath = path.join(directory(), fileName);
 
   if (!isSafeDraftPath(filePath)) {
     return {
@@ -67,17 +76,18 @@ const saveDraftTemplate = (template) => {
     };
   }
 
-  fs.writeFileSync(filePath, `${JSON.stringify(template, null, 2)}\n`, 'utf8');
+  fs.writeFileSync(filePath, `${JSON.stringify(template, null, 2)}\n`, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
 
   return {
     ok: true,
     slug,
-    relativePath: path.join('templates', 'drafts', fileName),
+    relativePath: path.relative(process.cwd(), filePath),
     absolutePath: filePath,
   };
 };
 
 module.exports = {
+  directory, inGuild,
   draftTemplatesDirectoryPath,
   officialTemplatesDirectoryPath,
   slugifyTemplateName,

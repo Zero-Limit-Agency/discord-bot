@@ -18,7 +18,6 @@ const getStaffRoleIds = (guildId) => {
  * Bot owners (BOT_OWNER_IDS) run the server builder for clients. Empty owner lists fail closed.
  */
 const isBotOwner = (userId) => config.botOwnerIds.includes(String(userId || ''));
-const builderRestrictedToOwners = () => config.botOwnerIds.length > 0;
 const canUseServerBuilder = (userId) => isBotOwner(userId);
 
 const isStaffMember = (member) => {

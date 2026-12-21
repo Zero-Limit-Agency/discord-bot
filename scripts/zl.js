@@ -31,7 +31,7 @@ async function main() {
     await ready;
     const guild = await client.guilds.fetch(values.guild);
     await Promise.all([guild.channels.fetch(), guild.roles.fetch(), guild.emojis.fetch(), guild.members.fetchMe()]);
-    const result = plan ? await run(guild, plan, values) : await state(guild, action === 'backup');
+    const result = plan ? await require('../src/services/draftTemplateStore').inGuild(guild.id, () => run(guild, plan, values)) : await state(guild, action === 'backup');
     const output = json(result) + '\n';
     if (values.out) fs.writeFileSync(values.out, output, { flag: 'wx', mode: 0o600 });
     else process.stdout.write(output);

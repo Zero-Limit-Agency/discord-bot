@@ -12,8 +12,11 @@ const valid = id => /^[0-9]{1,25}$/.test(id);
 
 function get(id, kind) {
   if (!valid(id)) return null;
-  if (remote) return remote.get(id, kind) ?? null;
-  return disk().read(kind + '/' + id + '.json', null);
+  const data = remote ? remote.get(id, kind) ?? null : disk().read(kind + '/' + id + '.json', null);
+  if (data !== null && (typeof data !== 'object' || (data.guildId && data.guildId !== id))) {
+    throw new Error('Données invalides ou attribuées à un autre serveur.');
+  }
+  return data;
 }
 
 function put(id, kind, value) {
