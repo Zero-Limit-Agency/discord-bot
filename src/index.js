@@ -69,6 +69,7 @@ const createClient = ({ messageContent = true } = {}) => {
 
 const start = async () => {
   validateStartupConfig();
+  await require('./services/store').start(true);
 
   const interruptedJobs = reconcileInterruptedBuildJobs();
 

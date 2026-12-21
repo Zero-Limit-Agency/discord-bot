@@ -1,4 +1,4 @@
-const fs = require('node:fs');
+const storage = require('./store');
 const path = require('node:path');
 const config = require('../config');
 const logger = require('../utils/logger');
@@ -13,37 +13,12 @@ const { collectSetupFeatures, emptyFeatures } = require('./serverFeatures');
  * .env setup keeps working unchanged.
  */
 
-const getSetupsDirectoryPath = () => path.join(config.dataDir, 'guild-setups');
 const cache = new Map();
-
-const isSafeGuildId = (guildId) => /^[0-9]{5,25}$/.test(String(guildId || ''));
-const getSetupPath = (guildId) => path.join(getSetupsDirectoryPath(), `${guildId}.json`);
-
-const readGuildSetup = (guildId) => {
-  if (!isSafeGuildId(guildId)) {
-    return null;
-  }
-
-  if (cache.has(guildId)) {
-    return cache.get(guildId);
-  }
-
-  const filePath = getSetupPath(guildId);
-
-  if (!fs.existsSync(filePath)) {
-    cache.set(guildId, null);
-    return null;
-  }
-
-  try {
-    const record = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    cache.set(guildId, record);
-    return record;
-  } catch (error) {
-    logger.error('Guild setup record is unreadable', { guildId, error: error.message });
-    cache.set(guildId, null);
-    return null;
-  }
+const isSafeGuildId = id => /^[0-9]{5,25}$/.test(id);
+const readGuildSetup = id => {
+  if (!isSafeGuildId(id)) return null;
+  if (!cache.has(id)) cache.set(id, storage.get(id, 'guild-setups'));
+  return cache.get(id);
 };
 
 /**
@@ -106,13 +81,9 @@ const resolveTemplateBindings = (template, created) => {
 };
 
 const writeRecord = (guildId, record) => {
-  fs.mkdirSync(getSetupsDirectoryPath(), { recursive: true });
-  const filePath = getSetupPath(guildId);
-  const temporaryPath = `${filePath}.${process.pid}.tmp`;
-  fs.writeFileSync(temporaryPath, `${JSON.stringify(record, null, 2)}\n`, 'utf8');
-  fs.renameSync(temporaryPath, filePath);
+  storage.put(guildId, 'guild-setups', record);
   cache.set(guildId, record);
-  return filePath;
+  return path.join(config.dataDir, 'guild-setups', guildId + '.json');
 };
 
 const saveGuildSetup = ({
@@ -162,30 +133,7 @@ const saveGuildSetup = ({
 
 const getGuildBinding = (guildId, key) => readGuildSetup(guildId)?.bindings?.[key] || null;
 
-/**
- * Finds the home server's channel binding for features driven by the .env
- * (site status, socials). With GUILD_ID, only that server is used, so a
- * client server never shows the owner's site or posts. Without GUILD_ID
- * (single-server install), the only stored setup that defines it.
- */
-const findChannelBinding = (key) => {
-  if (config.guildId) {
-    return getGuildBinding(config.guildId, key);
-  }
-
-  const directoryPath = getSetupsDirectoryPath();
-
-  if (!fs.existsSync(directoryPath)) {
-    return null;
-  }
-
-  const matches = fs.readdirSync(directoryPath)
-    .filter((fileName) => fileName.endsWith('.json'))
-    .map((fileName) => getGuildBinding(fileName.replace(/\.json$/, ''), key))
-    .filter(Boolean);
-
-  return matches.length === 1 ? matches[0] : null;
-};
+const findChannelBinding = key => config.guildId ? getGuildBinding(config.guildId, key) : null;
 
 const clearGuildSetupCache = () => cache.clear();
 
@@ -217,32 +165,11 @@ const deleteGuildSetup = (guildId) => {
     return false;
   }
 
-  const filePath = getSetupPath(guildId);
+  storage.put(guildId, 'guild-setups', null);
   cache.delete(guildId);
-
-  try {
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-    }
-    return true;
-  } catch (error) {
-    logger.error('Guild setup could not be deleted', { guildId, error: error.message });
-    return false;
-  }
+  return true;
 };
-
-const listGuildSetupIds = () => {
-  const directoryPath = getSetupsDirectoryPath();
-
-  if (!fs.existsSync(directoryPath)) {
-    return [];
-  }
-
-  return fs.readdirSync(directoryPath)
-    .filter((fileName) => fileName.endsWith('.json'))
-    .map((fileName) => fileName.replace(/\.json$/, ''))
-    .filter(isSafeGuildId);
-};
+const listGuildSetupIds = () => storage.ids('guild-setups');
 
 const getGuildFeatures = (guildId) => readGuildSetup(guildId)?.features || emptyFeatures();
 

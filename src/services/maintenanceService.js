@@ -4,6 +4,7 @@ const exclusive = fn => async (guild, options) => {
   if (transitions.has(guild.id)) throw new Error('Transition de maintenance déjà en cours.');
   transitions.add(guild.id);
   try {
+    await storage.refresh();
     await guild.channels.fetch?.();
     await guild.roles.fetch?.();
     return await fn(guild, options);
@@ -19,8 +20,7 @@ async function backup(guild, state) {
   await owner.send({ files: [{ attachment: Buffer.from(JSON.stringify(state)), name: 'maintenance-' + guild.id + '.json' }] });
 }
 
-const fs = require('node:fs');
-const path = require('node:path');
+const storage = require('./store');
 const { ChannelType, OverwriteType, PermissionFlagsBits } = require('discord.js');
 const config = require('../config');
 const logger = require('../utils/logger');
@@ -42,37 +42,14 @@ const { createGuildEmbed, resolveGuildBranding } = require('./guildBranding');
 const MAINTENANCE_CHANNEL_NAME = '🔧・maintenance';
 const DEFAULT_MESSAGE = 'Le serveur est en maintenance : on prépare une nouvelle version. Les salons reviennent très vite, merci de ta patience !';
 
-const getStateDirectory = () => path.join(config.dataDir, 'maintenance');
-const getStatePath = (guildId) => path.join(getStateDirectory(), `${guildId}.json`);
-const isSafeGuildId = (guildId) => /^[0-9]{1,25}$/.test(String(guildId || ''));
-
-const readMaintenanceState = (guildId) => {
-  if (!isSafeGuildId(guildId) || !fs.existsSync(getStatePath(guildId))) {
-    return null;
-  }
-
-  try {
-    const state = JSON.parse(fs.readFileSync(getStatePath(guildId), 'utf8'));
-    if (!Array.isArray(state.channels) || (state.guildId && state.guildId !== guildId)) throw new Error('Snapshot invalide');
-    return state;
-  } catch (error) {
-    logger.error('Maintenance state is unreadable', { guildId, error: error.message });
-    throw new Error('Sauvegarde illisible. Aucune modification autorisée.');
-  }
+const readMaintenanceState = id => {
+  const state = storage.get(id, 'maintenance');
+  if (state && (!Array.isArray(state.channels) || (state.guildId && state.guildId !== id))) throw new Error('Snapshot invalide.');
+  return state;
 };
-
-const writeMaintenanceState = (guildId, state) => {
-  fs.mkdirSync(getStateDirectory(), { recursive: true });
-  const filePath = getStatePath(guildId);
-  const temporaryPath = `${filePath}.${process.pid}.tmp`;
-  fs.writeFileSync(temporaryPath, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
-  fs.renameSync(temporaryPath, filePath);
-};
-
-const clearMaintenanceState = (guildId) => {
-  if (isSafeGuildId(guildId) && fs.existsSync(getStatePath(guildId))) {
-    fs.unlinkSync(getStatePath(guildId));
-  }
+const writeMaintenanceState = async (id, state) => {
+  storage.put(id, 'maintenance', state);
+  await storage.flush();
 };
 
 const serializeOverwrites = (channel) => Array.from(channel.permissionOverwrites.cache.values()).map((overwrite) => ({
@@ -181,7 +158,7 @@ const enableMaintenance = async (guild, { message = DEFAULT_MESSAGE, userTag = '
   // Saved first: if the bot stops halfway, `off` can still restore everything.
   const state = { guildId: guild.id, native: await community.capture(guild), enabledAt: new Date().toISOString(), maintenanceChannelId: null, channels: snapshots };
   await backup(guild, state);
-  writeMaintenanceState(guild.id, state);
+  await writeMaintenanceState(guild.id, state);
   await community.suspend(guild, state.native);
 
   const failed = [];
@@ -199,7 +176,7 @@ const enableMaintenance = async (guild, { message = DEFAULT_MESSAGE, userTag = '
   try {
     maintenanceChannel = await createMaintenanceChannel(guild, message || DEFAULT_MESSAGE, reason);
     state.maintenanceChannelId = maintenanceChannel.id;
-    writeMaintenanceState(guild.id, state);
+    await writeMaintenanceState(guild.id, state);
   } catch (error) {
     failed.push({ name: MAINTENANCE_CHANNEL_NAME, error: error.message });
   }
@@ -235,7 +212,7 @@ const hideNewChannels = async (guild) => {
     state.channels.push(snapshotOf(channel, guild));
   }
 
-  writeMaintenanceState(guild.id, state);
+  await writeMaintenanceState(guild.id, state);
   await backup(guild, state);
 
   for (const channel of fresh) {
@@ -300,7 +277,7 @@ const disableMaintenance = async (guild, { restore = true, userTag = 'owner' } =
   }
 
   if (!failed.length) {
-    clearMaintenanceState(guild.id);
+    await writeMaintenanceState(guild.id, null);
   }
 
   logger.info('Maintenance mode disabled', { guildId: guild.id, restored, missing, failed: failed.length });

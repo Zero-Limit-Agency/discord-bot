@@ -146,7 +146,7 @@ const createWelcomeEmbed = (member, setup = null) => {
 /** Everything to send: the embed and, for an uploaded banner, its file. */
 const createWelcomeMessage = (member, setup = null) => {
   const profile = readGuildProfile(member.guild?.id);
-  const banner = welcomeBannerAttachment(profile?.welcome?.bannerFile);
+  const banner = welcomeBannerAttachment(profile?.welcome?.bannerFile, member.guild.id);
 
   if (profile?.welcome?.style === 'carte') {
     return { embeds: [createCardWelcomeEmbed(member, profile, banner?.name)], files: banner ? [banner] : [] };

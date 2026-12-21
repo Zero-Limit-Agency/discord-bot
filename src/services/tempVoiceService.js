@@ -1,7 +1,5 @@
-const fs = require('node:fs');
-const path = require('node:path');
+const storage = require('./store');
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
-const config = require('../config');
 const logger = require('../utils/logger');
 const { getGuildFeatures, listGuildSetupIds } = require('./guildSetupStore');
 const { localize, resolveGuildLanguage, t } = require('../i18n');
@@ -14,35 +12,19 @@ const { localize, resolveGuildLanguage, t } = require('../i18n');
  * "Premium 2"...): shared, with the hub's own permissions and no owner.
  */
 
-const getStorePath = () => path.join(config.dataDir, 'temp-voice.json');
+
+
 const creating = new Set();
 const reservedNumbers = new Set();
 
-const readStore = () => {
-  try {
-    return JSON.parse(fs.readFileSync(getStorePath(), 'utf8'));
-  } catch {
-    return {};
-  }
-};
-
-const writeStore = (store) => {
-  try {
-    fs.mkdirSync(config.dataDir, { recursive: true });
-    const filePath = getStorePath();
-    const temporaryPath = `${filePath}.${process.pid}.tmp`;
-    fs.writeFileSync(temporaryPath, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
-    fs.renameSync(temporaryPath, filePath);
-  } catch (error) {
-    logger.error('Temporary voice store could not be saved', { error: error.message });
-  }
-};
+const readStore = () => storage.grouped('temp-voice');
+const writeStore = (store, id) => storage.saveGrouped('temp-voice', id, store);
 
 // store: { [guildId]: { [channelId]: ownerId, or "room:<hubId>:<n>" } }
 const trackChannel = (guildId, channelId, ownerId) => {
   const store = readStore();
   store[guildId] = { ...(store[guildId] || {}), [channelId]: ownerId };
-  writeStore(store);
+  writeStore(store, guildId);
 };
 
 const untrackChannel = (guildId, channelId) => {
@@ -50,7 +32,7 @@ const untrackChannel = (guildId, channelId) => {
 
   if (store[guildId]?.[channelId]) {
     delete store[guildId][channelId];
-    writeStore(store);
+    writeStore(store, guildId);
   }
 };
 

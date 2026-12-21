@@ -1,6 +1,4 @@
-const fs = require('node:fs');
-const path = require('node:path');
-const config = require('../config');
+const storage = require('./store');
 const logger = require('../utils/logger');
 const { normalizeLanguage } = require('../i18n/languages');
 
@@ -26,8 +24,8 @@ const MAX = { name: 80, footer: 120, title: 256, message: 1500, url: 500 };
 
 const cache = new Map();
 const isSafeGuildId = (guildId) => /^[0-9]{5,25}$/.test(String(guildId || ''));
-const getProfilesDirectoryPath = () => path.join(config.dataDir, 'guild-profiles');
-const getProfilePath = (guildId) => path.join(getProfilesDirectoryPath(), `${guildId}.json`);
+
+
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const cleanString = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
@@ -116,34 +114,23 @@ const readGuildProfile = (guildId) => {
     return cache.get(guildId);
   }
 
-  const filePath = getProfilePath(guildId);
-  let profile = null;
-
-  if (fs.existsSync(filePath)) {
-    try {
-      const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-      profile = { ...sanitizeProfile(raw), updatedAt: raw.updatedAt || null, updatedBy: raw.updatedBy || null };
-    } catch (error) {
-      logger.error('Guild profile is unreadable', { guildId, error: error.message });
-    }
-  }
+  const raw = storage.get(guildId, 'guild-profiles');
+  const profile = raw ? { ...sanitizeProfile(raw), updatedAt: raw.updatedAt, updatedBy: raw.updatedBy } : null;
 
   cache.set(guildId, profile);
   return profile;
 };
 
 const writeGuildProfile = (guildId, profile, updatedBy = null) => {
-  fs.mkdirSync(getProfilesDirectoryPath(), { recursive: true });
+
   const record = {
     guildId,
     ...sanitizeProfile(profile),
     updatedAt: new Date().toISOString(),
     updatedBy: updatedBy || profile?.updatedBy || null,
   };
-  const filePath = getProfilePath(guildId);
-  const temporaryPath = `${filePath}.${process.pid}.tmp`;
-  fs.writeFileSync(temporaryPath, `${JSON.stringify(record, null, 2)}\n`, 'utf8');
-  fs.renameSync(temporaryPath, filePath);
+  storage.put(guildId, 'guild-profiles', record);
+
   cache.set(guildId, { ...sanitizeProfile(record), updatedAt: record.updatedAt, updatedBy: record.updatedBy });
   return cache.get(guildId);
 };
@@ -180,14 +167,10 @@ const deleteGuildProfile = (guildId) => {
     return false;
   }
 
-  const filePath = getProfilePath(guildId);
+  if (!readGuildProfile(guildId)) return false;
+  storage.put(guildId, 'guild-profiles', null);
   cache.delete(guildId);
 
-  if (!fs.existsSync(filePath)) {
-    return false;
-  }
-
-  fs.unlinkSync(filePath);
   logger.info('Guild profile reset', { guildId });
   return true;
 };
@@ -236,18 +219,7 @@ const seedGuildProfileFromTemplate = (guildId, template, updatedBy = null, { ove
 
 const clearGuildProfileCache = () => cache.clear();
 
-const listGuildProfileIds = () => {
-  const directoryPath = getProfilesDirectoryPath();
-
-  if (!fs.existsSync(directoryPath)) {
-    return [];
-  }
-
-  return fs.readdirSync(directoryPath)
-    .filter((fileName) => fileName.endsWith('.json'))
-    .map((fileName) => fileName.replace(/\.json$/, ''))
-    .filter(isSafeGuildId);
-};
+const listGuildProfileIds = () => storage.ids('guild-profiles');
 
 module.exports = {
   DEFAULT_WELCOME,
