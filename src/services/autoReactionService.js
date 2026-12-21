@@ -12,7 +12,7 @@ const CUSTOM = /^<a?:\w{2,32}:\d{17,20}>$/;
 const segmenter = new Intl.Segmenter('fr', { granularity: 'grapheme' });
 
 /**
- * Emojis from a text such as "❤️ 👍✅ <:NOWLogo:123> :NOWLogo: NOWLogo".
+ * Emojis from a text such as "❤️ 👍✅ <:ExempleLogo:123> :ExempleLogo: ExempleLogo".
  * Custom emojis are resolved by name among the server's emojis.
  * Returns { emojis, unknown }.
  */
@@ -81,18 +81,24 @@ const addAutoReactions = async (message) => {
  * /fonctions publier is published to the servers that follow the channel,
  * as if someone clicked "Publish". Discord allows 10 per hour per channel.
  */
+const publications = new Map();
 const autoPublish = async (message) => {
   if (!message?.guild || message.system) return false;
 
   const channels = getGuildBinding(message.guild.id, 'autoPublish') || [];
   if (!channels.includes(message.channelId)) return false;
 
-  if (!message.crosspostable) {
+  if (!message.crosspostable || message.poll || message.flags?.has?.(1) || message.flags?.has?.(2)) {
     logger.warn('Message could not be published automatically', { guildId: message.guild.id, channelId: message.channelId, messageId: message.id });
     return false;
   }
 
   try {
+    const key = message.guild.id + ':' + message.channelId;
+    const now = Date.now();
+    const recent = (publications.get(key) || []).filter(time => time > now - 3600000);
+    if (recent.length >= 10) return false;
+    publications.set(key, [...recent, now]);
     await message.crosspost();
     logger.info('Message published automatically', { guildId: message.guild.id, channelId: message.channelId, messageId: message.id });
     return true;

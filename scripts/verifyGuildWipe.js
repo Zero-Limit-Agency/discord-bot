@@ -201,6 +201,27 @@ const main = async () => {
     return guild;
   };
 
+  await check('community snapshot, deleted role, fallback and selective exit', async () => {
+    const guild = makeMaintenanceGuild();
+    let form, screen;
+    guild.fetchOnboarding = async () => ({ enabled: true, mode: 1, defaultChannels: ['gen', 'gone'],
+      prompts: [{ title: 'Jeux', options: [{ channels: ['gen'], roles: ['r1', 'gone'] }] }] });
+    guild.fetchWelcomeScreen = async () => ({ enabled: true, welcomeChannels: [{ channelId: 'gen' }] });
+    guild.editOnboarding = async data => {
+      if (data.enabled) throw Object.assign(new Error('threshold'), { status: 400 });
+      form = data;
+    };
+    guild.editWelcomeScreen = async data => { screen = data; };
+    await enableMaintenance(guild);
+    assert(!form.enabled && !screen.enabled && readMaintenanceState('888').native.onboarding.enabled, 'capture');
+    const off = await disableMaintenance(guild);
+    assert(off.ok && screen.enabled && form.defaultChannels.length === 1 && form.prompts[0].options[0].roles.length === 1 && off.notes.join().includes('7 salons'), 'fallback');
+    await enableMaintenance(guild);
+    const count = guild.channels.cache.get('gen').sets.length;
+    await disableMaintenance(guild, { restore: false });
+    assert(!screen.enabled && guild.channels.cache.get('gen').sets.length === count && !readMaintenanceState('888'), 'selective exit');
+  });
+
   await check('maintenance on hides channels for members, keeps high roles, community channels and the bot', async () => {
     const guild = makeMaintenanceGuild();
     const result = await enableMaintenance(guild, { message: 'Rebuild en cours' });

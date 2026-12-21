@@ -203,6 +203,9 @@ module.exports = {
       }
 
       const liveAdapter = createLiveDiscordExecutionAdapter(interaction.guild);
+      if (require('../services/guildSetupStore').readGuildSetup(interaction.guildId)) {
+        return interaction.editReply('Configuration existante protégée. Utilise /server modifier.');
+      }
       const liveRunResult = await executeLiveRunFromPlan(dryRunResult, liveAdapter, { rollbackOnFailure });
 
       if (liveRunResult.ok && ['success', 'partial'].includes(liveRunResult.liveRun.finalStatus)) {

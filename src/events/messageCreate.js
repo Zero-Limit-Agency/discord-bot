@@ -7,8 +7,8 @@ module.exports = {
   async execute(message) {
     if (!(await checkSpam(message))) {
       await addStarRating(message);
-      await autoPublish(message);
       await addAutoReactions(message);
+      void autoPublish(message).catch(error => require('../utils/logger').warn('Publication impossible', { error: error.message }));
     }
   },
 };

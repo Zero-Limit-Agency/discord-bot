@@ -181,6 +181,7 @@ const runServerSetup = async ({
   userId = null,
   onProgress = null,
 }) => {
+  if (require('./guildSetupStore').readGuildSetup(guild.id)) throw new Error('Ce serveur est déjà configuré.');
   const totalSteps = prepared.summary.totalSteps;
   let resetResult = null;
 

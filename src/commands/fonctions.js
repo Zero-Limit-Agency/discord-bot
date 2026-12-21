@@ -172,7 +172,7 @@ const handleReactions = async (interaction) => {
   const { emojis, unknown } = parseEmojis(interaction.options.getString('emojis', true), interaction.guild);
 
   if (!emojis.length) {
-    return `Aucun emoji reconnu${unknown.length ? ` (${unknown.slice(0, 5).join(' ')})` : ''}. Exemple : \`❤️ 👍 ✅ :NOWLogo:\`.`;
+    return `Aucun emoji reconnu${unknown.length ? ` (${unknown.slice(0, 5).join(' ')})` : ''}. Exemple : \`❤️ 👍 ✅ :ExempleLogo:\`.`;
   }
 
   const record = setAutoReactions(interaction.guild, tagOf(interaction), channel.id, emojis);
@@ -214,8 +214,18 @@ const handlePlanning = async (interaction) => {
   ].join('\n');
 };
 
+const removable = {
+  reglement: ['rulesReaction', 'memberRoleId', 'rulesChannelId'],
+  staff: ['staffRoleIds'], logs: ['logsChannelId', 'logEverything'], bienvenue: ['welcomeChannelId'],
+};
 const handleRemove = async (interaction) => {
-  const channel = interaction.options.getChannel('salon', true);
+  const name = interaction.options.getString('fonction');
+  if (Object.hasOwn(removable, name)) {
+    const values = Object.fromEntries(removable[name].map(key => [key, null]));
+    return setBindings(interaction.guild, tagOf(interaction), values) ? '✅ Fonction débranchée.' : failed;
+  }
+  const channel = interaction.options.getChannel('salon');
+  if (!channel) return 'Choisis une fonction ou un salon.';
   const removed = removeChannelFeatures(interaction.guild, tagOf(interaction), channel.id);
 
   if (removed === null) return failed;
@@ -318,7 +328,7 @@ module.exports = {
       .setName('reactions')
       .setDescription('Ajouter des réactions à chaque nouveau message d\'un salon (annonces, planning...).')
       .addChannelOption((o) => o.setName('salon').setDescription('Le salon concerné.').setRequired(true).addChannelTypes(...TEXT_TYPES))
-      .addStringOption((o) => o.setName('emojis').setDescription('Les réactions, dans l\'ordre. Ex : ❤️ 👍 ✅ :NOWLogo:').setRequired(true).setMaxLength(300)))
+      .addStringOption((o) => o.setName('emojis').setDescription('Les réactions, dans l\'ordre. Ex : ❤️ 👍 ✅ :ExempleLogo:').setRequired(true).setMaxLength(300)))
     .addSubcommand((sub) => sub
       .setName('publier')
       .setDescription('Publier automatiquement chaque nouveau message d\'un salon d\'annonces vers ses abonnés.')
@@ -329,8 +339,8 @@ module.exports = {
       .setDescription('Où /planning publie, quel rôle il mentionne et son titre.')
       .addChannelOption((o) => o.setName('salon').setDescription('Le salon du planning.').setRequired(true).addChannelTypes(...TEXT_TYPES))
       .addRoleOption((o) => o.setName('role').setDescription('Le rôle mentionné à chaque planning.').setRequired(false))
-      .addStringOption((o) => o.setName('titre').setDescription('Titre, {semaine} = les dates. Ex : 🗓️ NOW – Planning de la Semaine ({semaine})').setRequired(false).setMaxLength(200))
-      .addStringOption((o) => o.setName('titre_maj').setDescription('Titre des mises à jour. Ex : 📢 NOW – Planning mis à jour ({semaine})').setRequired(false).setMaxLength(200))
+      .addStringOption((o) => o.setName('titre').setDescription('Titre, {semaine} = les dates. Ex : 🗓️ Exemple – Planning de la Semaine ({semaine})').setRequired(false).setMaxLength(200))
+      .addStringOption((o) => o.setName('titre_maj').setDescription('Titre des mises à jour. Ex : 📢 Exemple – Planning mis à jour ({semaine})').setRequired(false).setMaxLength(200))
       .addStringOption((o) => o.setName('style').setDescription('Message simple avec l\'image dessous (par défaut) ou embed.').setRequired(false).addChoices(
         { name: 'Message simple', value: 'texte' },
         { name: 'Embed', value: 'embed' },
@@ -338,7 +348,8 @@ module.exports = {
     .addSubcommand((sub) => sub
       .setName('retirer')
       .setDescription('Enlever la fonction du bot d\'un salon (compteur, vocal, ticket, réactions, planning).')
-      .addChannelOption((o) => o.setName('salon').setDescription('Le salon concerné.').setRequired(true))),
+      .addChannelOption((o) => o.setName('salon').setDescription('Le salon concerné.'))
+      .addStringOption(o => o.setName('fonction').setDescription('Fonction à débrancher').addChoices(...Object.keys(removable).map(value => ({ name: value, value }))))),
   async execute(interaction) {
     if (!interaction.inGuild()) {
       await interaction.reply({ content: 'Cette commande s\'utilise dans un serveur.', ...ephemeral });

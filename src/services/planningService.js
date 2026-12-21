@@ -24,6 +24,8 @@ const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.
  * six months in the past means next year.
  */
 const planningWeek = (now = new Date(), text = '') => {
+  const parts = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris' }).format(now).split('/').map(Number);
+  now = new Date(parts[2], parts[1] - 1, parts[0], 12);
   let day = startOfDay(now);
   const match = String(text || '').trim().match(/^(\d{1,2})\s*[./-]\s*(\d{1,2})(?:\s*[./-]\s*(\d{2,4}))?$/);
 
