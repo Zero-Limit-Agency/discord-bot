@@ -93,7 +93,7 @@ const listStatusTargets = () => {
   const usedChannels = new Set();
   const homeChannelId = getHomeStatusChannelId();
 
-  if (config.siteStatusUrl && homeChannelId) {
+  if (config.guildId && config.siteStatusUrl && homeChannelId) {
     targets.push({ guildId: config.guildId || null, url: config.siteStatusUrl, channelId: homeChannelId });
     usedChannels.add(homeChannelId);
   }

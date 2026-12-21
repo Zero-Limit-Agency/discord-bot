@@ -150,7 +150,10 @@ module.exports = {
     }
 
     try {
-      await require('../services/ai/aiClient').withBudget(() => command.execute(interaction));
+      const store = require('../services/store');
+      await store.log(interaction.guildId, interaction.user.id, interaction.commandName);
+      await store.as(interaction.user.id, () => require('../services/ai/aiClient').withBudget(() => command.execute(interaction)));
+      await store.flush();
       logger.info('Slash command executed', {
         command: interaction.commandName,
         userId: interaction.user.id,

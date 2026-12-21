@@ -1,7 +1,4 @@
-const fs = require('node:fs');
-const path = require('node:path');
-const config = require('../config');
-const logger = require('../utils/logger');
+const storage = require('./store');
 
 /*
  * The source template a server was last modified from, when it is not a
@@ -10,40 +7,13 @@ const logger = require('../utils/logger');
  * lost. A full /server setup clears it.
  */
 
-const getDirectoryPath = () => path.join(config.dataDir, 'guild-templates');
-const isSafeGuildId = (guildId) => /^[0-9]{5,25}$/.test(String(guildId || ''));
-const getFilePath = (guildId) => path.join(getDirectoryPath(), `${guildId}.json`);
-
-const readGuildTemplate = (guildId) => {
-  if (!isSafeGuildId(guildId) || !fs.existsSync(getFilePath(guildId))) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(fs.readFileSync(getFilePath(guildId), 'utf8'));
-  } catch (error) {
-    logger.error('Guild template is unreadable', { guildId, error: error.message });
-    return null;
-  }
-};
-
-const saveGuildTemplate = (guildId, template) => {
-  if (!isSafeGuildId(guildId)) {
-    return false;
-  }
-
-  fs.mkdirSync(getDirectoryPath(), { recursive: true });
-  const temporaryPath = `${getFilePath(guildId)}.${process.pid}.tmp`;
-  fs.writeFileSync(temporaryPath, `${JSON.stringify(template, null, 2)}\n`, 'utf8');
-  fs.renameSync(temporaryPath, getFilePath(guildId));
+const readGuildTemplate = id => storage.get(id, 'guild-templates');
+const saveGuildTemplate = (id, template) => {
+  if (!/^[0-9]{5,25}$/.test(id)) return false;
+  storage.put(id, 'guild-templates', template);
   return true;
 };
-
-const deleteGuildTemplate = (guildId) => {
-  if (isSafeGuildId(guildId) && fs.existsSync(getFilePath(guildId))) {
-    fs.unlinkSync(getFilePath(guildId));
-  }
-};
+const deleteGuildTemplate = id => saveGuildTemplate(id, null);
 
 module.exports = {
   deleteGuildTemplate,

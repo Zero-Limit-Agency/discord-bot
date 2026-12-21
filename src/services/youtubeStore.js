@@ -1,7 +1,4 @@
-const fs = require('node:fs');
-const path = require('node:path');
-const config = require('../config');
-const logger = require('../utils/logger');
+const storage = require('./store');
 
 /*
  * YouTube channels followed by each server, in
@@ -15,32 +12,8 @@ const logger = require('../utils/logger');
 const MAX_PER_GUILD = 25;
 const MAX_SEEN = 60;
 
-const getStorePath = () => path.join(config.dataDir, 'youtube-subscriptions.json');
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-const readStore = () => {
-  const filePath = getStorePath();
-
-  if (!fs.existsSync(filePath)) {
-    return { guilds: {} };
-  }
-
-  try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    return { guilds: isPlainObject(parsed?.guilds) ? parsed.guilds : {} };
-  } catch (error) {
-    logger.error('YouTube subscriptions are unreadable', { error: error.message });
-    return { guilds: {} };
-  }
-};
-
-const writeStore = (store) => {
-  fs.mkdirSync(config.dataDir, { recursive: true });
-  const filePath = getStorePath();
-  const temporaryPath = `${filePath}.${process.pid}.tmp`;
-  fs.writeFileSync(temporaryPath, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
-  fs.renameSync(temporaryPath, filePath);
-};
+const readStore = () => ({ guilds: storage.grouped('youtube-subscriptions') });
+const writeStore = (store, id) => storage.saveGrouped('youtube-subscriptions', id, store.guilds);
 
 const listGuildSubscriptions = (guildId) => {
   const entries = readStore().guilds[guildId];
@@ -64,7 +37,7 @@ const saveSubscription = (guildId, subscription) => {
 
   const record = { ...subscription, seenVideoIds: (subscription.seenVideoIds || []).slice(0, MAX_SEEN) };
   store.guilds[guildId] = [...others, record];
-  writeStore(store);
+  writeStore(store, guildId);
   return { ok: true, subscription: record, replaced: others.length !== entries.length };
 };
 
@@ -83,7 +56,7 @@ const removeSubscription = (guildId, youtubeChannelId) => {
     delete store.guilds[guildId];
   }
 
-  writeStore(store);
+  writeStore(store, guildId);
   return entries.find((entry) => entry.youtubeChannelId === youtubeChannelId);
 };
 
@@ -99,7 +72,7 @@ const markVideosSeen = (guildId, youtubeChannelId, videoIds) => {
   }
 
   entry.seenVideoIds = [...new Set([...videoIds, ...(entry.seenVideoIds || [])])].slice(0, MAX_SEEN);
-  writeStore(store);
+  writeStore(store, guildId);
 };
 
 module.exports = {

@@ -1,6 +1,5 @@
-const fs = require('node:fs');
+const storage = require('./store');
 const path = require('node:path');
-const config = require('../config');
 const logger = require('../utils/logger');
 
 /*
@@ -12,19 +11,13 @@ const logger = require('../utils/logger');
 const MAX_BYTES = 8 * 1024 * 1024;
 const EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 
-const directory = () => path.join(config.dataDir, 'welcome-banners');
-const bannerPath = (file) => path.join(directory(), path.basename(String(file || '')));
+
 
 const extensionOf = (attachment) => EXTENSIONS[String(attachment?.contentType || '').split(';')[0]]
   || (String(attachment?.name || '').match(/\.(png|jpe?g|gif|webp)$/i)?.[1] || '').toLowerCase().replace('jpeg', 'jpg')
   || null;
 
-const removeWelcomeBanner = (guildId) => {
-  if (!fs.existsSync(directory())) return;
-  fs.readdirSync(directory())
-    .filter((file) => file.startsWith(`${guildId}.`))
-    .forEach((file) => fs.rmSync(path.join(directory(), file), { force: true }));
-};
+const removeWelcomeBanner = storage.removeBanner;
 
 /**
  * Downloads an uploaded image and keeps it for this server.
@@ -40,9 +33,9 @@ const saveWelcomeBanner = async (guildId, attachment, fetchImpl = fetch) => {
     if (!/^[0-9]{1,25}$/.test(guildId)) throw new Error('Serveur invalide.');
     const bytes = await require('../utils/download').download(attachment, { max: MAX_BYTES, transport: fetchImpl });
     const file = `${guildId}.${extension}`;
-    fs.mkdirSync(directory(), { recursive: true });
-    fs.writeFileSync(bannerPath(file) + '.tmp', bytes);
-    fs.renameSync(bannerPath(file) + '.tmp', bannerPath(file));
+    storage.saveBanner(guildId, file, bytes);
+    await storage.flush();
+
     logger.info('Welcome banner saved', { guildId, bytes: bytes.length });
     return { file };
   } catch (error) {
@@ -52,9 +45,9 @@ const saveWelcomeBanner = async (guildId, attachment, fetchImpl = fetch) => {
 };
 
 /** Attachment for a stored banner, or null when the file is gone. */
-const welcomeBannerAttachment = (file) => {
-  if (!file || !fs.existsSync(bannerPath(file))) return null;
-  return { attachment: bannerPath(file), name: `welcome-banner${path.extname(file)}` };
+const welcomeBannerAttachment = (file, id) => {
+  const attachment = storage.banner(id, file);
+  return attachment ? { attachment, name: 'welcome-banner' + path.extname(file) } : null;
 };
 
 module.exports = {

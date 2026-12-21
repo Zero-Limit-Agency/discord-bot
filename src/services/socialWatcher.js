@@ -1,5 +1,4 @@
-const fs = require('node:fs');
-const path = require('node:path');
+const storage = require('./store');
 const Parser = require('rss-parser');
 const { PermissionFlagsBits } = require('discord.js');
 const config = require('../config');
@@ -9,50 +8,12 @@ const { createSocialPostEmbed, createSocialPostMessage } = require('../embeds/so
 const parser = new Parser();
 const { findChannelBinding } = require('./guildSetupStore');
 
-const dataDirectoryPath = config.dataDir;
-const getSocialsChannelId = () => config.socialsChannelId || findChannelBinding('socialsChannelId');
+const getSocialsChannelId = () => config.guildId && (config.socialsChannelId || findChannelBinding('socialsChannelId'));
 let missingChannelLogged = false;
-const storeFilePath = path.join(dataDirectoryPath, 'social-posts.json');
 const MAX_STORED_IDS = 500;
 const FEED_BOOTSTRAP_LIMIT = 10;
-
-const ensureDataDirectory = () => {
-  fs.mkdirSync(dataDirectoryPath, { recursive: true });
-};
-
-const readStore = () => {
-  ensureDataDirectory();
-
-  if (!fs.existsSync(storeFilePath)) {
-    return { postedIds: [] };
-  }
-
-  try {
-    const raw = fs.readFileSync(storeFilePath, 'utf8');
-    const parsed = JSON.parse(raw);
-
-    if (!parsed || !Array.isArray(parsed.postedIds)) {
-      return { postedIds: [] };
-    }
-
-    return {
-      postedIds: parsed.postedIds.filter((id) => typeof id === 'string' && id.trim()),
-    };
-  } catch (error) {
-    logger.error('Failed to read social watcher store', { error: error.message });
-    return { postedIds: [] };
-  }
-};
-
-const writeStore = (store) => {
-  ensureDataDirectory();
-
-  const trimmedStore = {
-    postedIds: store.postedIds.slice(-MAX_STORED_IDS),
-  };
-
-  fs.writeFileSync(storeFilePath, JSON.stringify(trimmedStore, null, 2));
-};
+const readStore = () => storage.social();
+const writeStore = store => storage.social({ postedIds: store.postedIds.slice(-500) });
 
 const getPostId = (item) => {
   const candidates = [
@@ -305,6 +266,7 @@ const runSocialCheck = async (client, isFirstRun = false) => {
   }
 
   const channel = await client.channels.fetch(socialsChannelId).catch(() => null);
+  if (channel?.guild?.id !== config.guildId) return;
   const botMember = channel && channel.guild ? channel.guild.members.me : null;
 
   if (!canPostInChannel(channel, botMember)) {
