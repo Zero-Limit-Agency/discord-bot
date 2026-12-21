@@ -1,6 +1,6 @@
 const { PermissionFlagsBits } = require('discord.js');
 const config = require('../config');
-const createWelcomeEmbed = require('../embeds/welcomeEmbed');
+const { createWelcomeMessage } = require('../embeds/welcomeEmbed');
 const logger = require('../utils/logger');
 const { getGuildBinding, readGuildSetup } = require('../services/guildSetupStore');
 const { requestCounterRefresh } = require('../services/counterService');
@@ -55,9 +55,12 @@ module.exports = {
     }
 
     try {
+      const welcome = createWelcomeMessage(member, readGuildSetup(member.guild.id));
       await channel.send({
         content: `${member}`,
-        embeds: [createWelcomeEmbed(member, readGuildSetup(member.guild.id))],
+        embeds: welcome.embeds,
+        // Without "Attach files" the uploaded banner is left out.
+        files: permissions.has(PermissionFlagsBits.AttachFiles) ? welcome.files : [],
       });
       logger.info('Welcome message sent', { userId: member.id, channelId: channel.id });
     } catch (error) {

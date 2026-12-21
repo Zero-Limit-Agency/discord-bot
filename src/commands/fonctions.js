@@ -14,11 +14,15 @@ const {
   parseMessageId,
   parseRoleIds,
   removeChannelFeatures,
+  setAutoReactions,
   setBindings,
   setCounter,
+  setPlanning,
   setTempVoiceHub,
   setTicketPanel,
 } = require('../services/featureBindingService');
+const { parseEmojis } = require('../services/autoReactionService');
+const { DEFAULT_TITLE, UPDATE_TITLE } = require('../services/planningService');
 
 /*
  * /fonctions: connects the bot's features to the channels and roles a server
@@ -162,6 +166,38 @@ const handleVoice = async (interaction) => {
     : `✅ Rejoindre ${channel} crée un salon perso, par exemple **${example}**, que son créateur gère. Il disparaît quand il est vide.`;
 };
 
+const handleReactions = async (interaction) => {
+  const channel = interaction.options.getChannel('salon', true);
+  const { emojis, unknown } = parseEmojis(interaction.options.getString('emojis', true), interaction.guild);
+
+  if (!emojis.length) {
+    return `Aucun emoji reconnu${unknown.length ? ` (${unknown.slice(0, 5).join(' ')})` : ''}. Exemple : \`❤️ 👍 ✅ :NOWLogo:\`.`;
+  }
+
+  const record = setAutoReactions(interaction.guild, tagOf(interaction), channel.id, emojis);
+  if (!record) return failed;
+  return [
+    `✅ Chaque nouveau message de ${channel} reçoit ${emojis.join(' ')}.`,
+    unknown.length ? `⚠️ Pas trouvé sur ce serveur : ${unknown.slice(0, 5).join(' ')}` : null,
+  ].filter(Boolean).join('\n');
+};
+
+const handlePlanning = async (interaction) => {
+  const channel = interaction.options.getChannel('salon', true);
+  const role = interaction.options.getRole('role');
+  const title = interaction.options.getString('titre');
+  const updateTitle = interaction.options.getString('titre_maj');
+  const style = interaction.options.getString('style') || 'texte';
+  const record = setPlanning(interaction.guild, tagOf(interaction), { channelId: channel.id, roleId: role?.id, title, updateTitle, style });
+
+  if (!record) return failed;
+  return [
+    `✅ \`/planning\` publie dans ${channel}${role ? ` et mentionne ${role}` : ''}, ${style === 'texte' ? 'en message simple' : 'en embed'}.`,
+    `Titre : \`${title || DEFAULT_TITLE}\``,
+    `Mise à jour : \`${updateTitle || UPDATE_TITLE}\``,
+  ].join('\n');
+};
+
 const handleRemove = async (interaction) => {
   const channel = interaction.options.getChannel('salon', true);
   const removed = removeChannelFeatures(interaction.guild, tagOf(interaction), channel.id);
@@ -190,6 +226,8 @@ const buildSummary = (guild) => {
       { name: 'Bienvenue', value: mention(b.welcomeChannelId), inline: true },
       { name: 'Compteurs', value: (f.counters || []).map((c) => `${mention(c.channelId)} \`${c.format}\``).join('\n') || '—' },
       { name: 'Vocaux temporaires', value: voice.join('\n') || '—' },
+      { name: 'Réactions automatiques', value: (b.autoReactions || []).map((r) => `${mention(r.channelId)} ${r.emojis.join(' ')}`).join('\n') || '—' },
+      { name: 'Planning', value: b.planning ? `${mention(b.planning.channelId)}${b.planning.roleId ? ` · <@&${b.planning.roleId}>` : ''} · ${b.planning.style}` : '—' },
     );
 };
 
@@ -201,6 +239,8 @@ const HANDLERS = {
   bienvenue: handleWelcome,
   compteur: handleCounter,
   vocal: handleVoice,
+  reactions: handleReactions,
+  planning: handlePlanning,
   retirer: handleRemove,
 };
 
@@ -257,8 +297,24 @@ module.exports = {
       .addStringOption((o) => o.setName('nom').setDescription('Nom des salons créés : {n} = numéro, {user} = pseudo.').setRequired(false).setMaxLength(90))
       .addIntegerOption((o) => o.setName('places').setDescription('Nombre de places (vide = illimité).').setRequired(false).setMinValue(1).setMaxValue(99)))
     .addSubcommand((sub) => sub
+      .setName('reactions')
+      .setDescription('Ajouter des réactions à chaque nouveau message d\'un salon (annonces, planning...).')
+      .addChannelOption((o) => o.setName('salon').setDescription('Le salon concerné.').setRequired(true).addChannelTypes(...TEXT_TYPES))
+      .addStringOption((o) => o.setName('emojis').setDescription('Les réactions, dans l\'ordre. Ex : ❤️ 👍 ✅ :NOWLogo:').setRequired(true).setMaxLength(300)))
+    .addSubcommand((sub) => sub
+      .setName('planning')
+      .setDescription('Où /planning publie, quel rôle il mentionne et son titre.')
+      .addChannelOption((o) => o.setName('salon').setDescription('Le salon du planning.').setRequired(true).addChannelTypes(...TEXT_TYPES))
+      .addRoleOption((o) => o.setName('role').setDescription('Le rôle mentionné à chaque planning.').setRequired(false))
+      .addStringOption((o) => o.setName('titre').setDescription('Titre, {semaine} = les dates. Ex : 🗓️ NOW – Planning de la Semaine ({semaine})').setRequired(false).setMaxLength(200))
+      .addStringOption((o) => o.setName('titre_maj').setDescription('Titre des mises à jour. Ex : 📢 NOW – Planning mis à jour ({semaine})').setRequired(false).setMaxLength(200))
+      .addStringOption((o) => o.setName('style').setDescription('Message simple avec l\'image dessous (par défaut) ou embed.').setRequired(false).addChoices(
+        { name: 'Message simple', value: 'texte' },
+        { name: 'Embed', value: 'embed' },
+      )))
+    .addSubcommand((sub) => sub
       .setName('retirer')
-      .setDescription('Enlever la fonction du bot d\'un salon (compteur, vocal, bouton ticket).')
+      .setDescription('Enlever la fonction du bot d\'un salon (compteur, vocal, ticket, réactions, planning).')
       .addChannelOption((o) => o.setName('salon').setDescription('Le salon concerné.').setRequired(true))),
   async execute(interaction) {
     if (!interaction.inGuild()) {

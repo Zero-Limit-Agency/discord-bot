@@ -91,7 +91,26 @@ const setTempVoiceHub = (guild, userTag, { channelId, categoryId, nameFormat, us
   return setup;
 });
 
-/** Removes every feature tied to one channel (counter, voice hub, ticket panel). */
+/** Reactions added to every new message of a channel; an empty list removes them. */
+const setAutoReactions = (guild, userTag, channelId, emojis) => changeSetup(guild, userTag, (setup) => {
+  const others = (setup.bindings.autoReactions || []).filter((entry) => entry.channelId !== channelId);
+  setup.bindings.autoReactions = emojis.length ? [...others, { channelId, emojis }] : others;
+  return setup;
+});
+
+/** Where /planning posts, which role it pings, its title and its look. */
+const setPlanning = (guild, userTag, { channelId, roleId, title, updateTitle, style }) => changeSetup(guild, userTag, (setup) => {
+  setup.bindings.planning = {
+    channelId,
+    roleId: roleId || null,
+    title: title || null,
+    updateTitle: updateTitle || null,
+    style: style || 'texte',
+  };
+  return setup;
+});
+
+/** Removes every feature tied to one channel (counter, voice hub, ticket panel, reactions, planning). */
 const removeChannelFeatures = (guild, userTag, channelId) => {
   let removed = 0;
   const record = changeSetup(guild, userTag, (setup) => {
@@ -100,6 +119,16 @@ const removeChannelFeatures = (guild, userTag, channelId) => {
       setup.features[key] = (setup.features[key] || []).filter((item) => item.channelId !== channelId);
       removed += before - setup.features[key].length;
     });
+
+    const reactions = setup.bindings.autoReactions || [];
+    setup.bindings.autoReactions = reactions.filter((entry) => entry.channelId !== channelId);
+    removed += reactions.length - setup.bindings.autoReactions.length;
+
+    if (setup.bindings.planning?.channelId === channelId) {
+      delete setup.bindings.planning;
+      removed += 1;
+    }
+
     return setup;
   });
   return record ? removed : null;
@@ -119,7 +148,9 @@ module.exports = {
   parseMessageId,
   parseRoleIds,
   removeChannelFeatures,
+  setAutoReactions,
   setBindings,
+  setPlanning,
   setCounter,
   setTempVoiceHub,
   setTicketPanel,

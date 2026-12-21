@@ -22,6 +22,7 @@ const { createGuildProfileEmbed } = require('../embeds/guildProfileEmbed');
 const { runSiteStatusCheck } = require('../services/siteStatus');
 const { refreshGuildCounters } = require('../services/counterService');
 const { LANGUAGES, listLanguages, normalizeLanguage } = require('../i18n');
+const { removeWelcomeBanner, saveWelcomeBanner } = require('../services/welcomeBannerStore');
 
 /*
  * /config: what members of THIS server see in the bot's messages.
@@ -202,14 +203,26 @@ const handleWelcome = async (interaction, notes) => {
   const title = interaction.options.getString('titre');
   const message = interaction.options.getString('message');
   const banner = interaction.options.getString('banniere');
+  const image = interaction.options.getAttachment?.('image') || null;
+  const style = interaction.options.getString('style');
   const enabled = interaction.options.getBoolean('actif');
 
   if (banner && banner !== 'aucune' && !isHttpUrl(banner)) {
     return 'Le lien de la bannière doit commencer par `https://` (ou écris `aucune` pour la retirer).';
   }
 
-  if (title === null && message === null && banner === null && enabled === null) {
-    return 'Indique au moins un changement : titre, message, bannière ou actif.';
+  if (title === null && message === null && banner === null && !image && style === null && enabled === null) {
+    return 'Indique au moins un changement : titre, message, bannière, image, style ou actif.';
+  }
+
+  let bannerFile = null;
+
+  if (image) {
+    const saved = await saveWelcomeBanner(interaction.guild.id, image);
+    if (saved.error) return saved.error;
+    bannerFile = saved.file;
+  } else if (banner === 'aucune') {
+    removeWelcomeBanner(interaction.guild.id);
   }
 
   updateGuildProfile(interaction.guild.id, (draft) => {
@@ -217,8 +230,19 @@ const handleWelcome = async (interaction, notes) => {
 
     if (title !== null) welcome.title = title;
     if (message !== null) welcome.message = message.replace(/\\n/g, '\n');
-    if (banner === 'aucune') delete welcome.bannerUrl;
-    else if (banner !== null) welcome.bannerUrl = banner;
+    if (banner === 'aucune') {
+      delete welcome.bannerUrl;
+      delete welcome.bannerFile;
+    } else if (banner !== null) {
+      welcome.bannerUrl = banner;
+      delete welcome.bannerFile;
+    }
+    if (bannerFile) {
+      welcome.bannerFile = bannerFile;
+      delete welcome.bannerUrl;
+    }
+    if (style === 'carte') welcome.style = 'carte';
+    if (style === 'classique') delete welcome.style;
     if (enabled === true) delete welcome.enabled;
     if (enabled === false) welcome.enabled = false;
 
@@ -374,6 +398,18 @@ module.exports = {
         .setName('banniere')
         .setDescription('Lien https d\'une image en bas du message, ou « aucune ».')
         .setRequired(false))
+      .addAttachmentOption((option) => option
+        .setName('image')
+        .setDescription('Ou importe directement l\'image de la bannière (gardée par le bot).')
+        .setRequired(false))
+      .addStringOption((option) => option
+        .setName('style')
+        .setDescription('Classique (liens règlement/aide, nombre de membres) ou carte (nom du serveur, avatar, bannière).')
+        .setRequired(false)
+        .addChoices(
+          { name: 'Classique', value: 'classique' },
+          { name: 'Carte', value: 'carte' },
+        ))
       .addBooleanOption((option) => option
         .setName('actif')
         .setDescription('Activer ou désactiver le message de bienvenue.')

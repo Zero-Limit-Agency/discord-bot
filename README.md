@@ -52,7 +52,8 @@ Environment variables always take priority over what the server builder saved.
 | `/server setup template: [style] [couleur] [reset] [rollback]` | Staff with Manage Server | Build the server (roles, categories, channels, permissions, messages, server settings) after a confirmation button. |
 | `/server modifier [demande] [template] [style] [couleur] [supprimer]` | Staff with Manage Server | Change a server the bot built: preview of what will be created, changed and removed, then a confirmation button. |
 | `/server status` | Staff | Show what was built on this server and which bot features are bound to it. |
-| `/fonctions voir / reglement / staff / tickets / logs / bienvenue / compteur / vocal / retirer` | Manage Server | Turn the bot's features on in an existing server, without rebuilding it. See "Server not built by the bot". |
+| `/fonctions voir / reglement / staff / tickets / logs / bienvenue / compteur / vocal / reactions / planning / retirer` | Manage Server | Turn the bot's features on in an existing server, without rebuilding it. See "Server not built by the bot". |
+| `/planning image: [debut] [mise_a_jour] [message] [salon] [role]` | Members who can write in the planning channel | Post the week's planning with an uploaded picture or file: week dates in the title, planning role pinged, server color. |
 | `/config voir / couleur / nom / pied / logo / profil / bienvenue / site / langue / reinitialiser` | Manage Server | This server's own name, color, footer, logo, welcome message, watched site and language. Panels already posted are updated. `profil` changes the bot's own name, avatar and banner on this server. |
 | `/build prompt: [file]` | Staff | Generate a draft template with AI from a request ("fais un Discord pour…"). Drafts appear in `/server templates`. |
 | `/youtube ajouter / retirer / liste / tester` | Manage Server | Post this server's chosen YouTube channels' new videos and Shorts in a channel, with an optional role ping. |
@@ -110,6 +111,8 @@ AI drafts from `/build` are saved in `templates/drafts/`. After the AI answers, 
 - `logs salon: [tout]`, `bienvenue salon:`: server logs and welcome message.
 - `compteur salon: [type] [format]`: a voice channel renamed with a live count (`{count}`), at most every few minutes (Discord limit).
 - `vocal salon: [mode] [nom] [places]`: joining the channel creates a temporary voice room in the same category, numbered (`{n}`) or named after the member (`{user}`).
+- `reactions salon: emojis:`: every new message in the channel (announcements, planning...), the bot's own included, gets these reactions in order. Server emojis can be typed as `:Name:`.
+- `planning salon: [role] [titre] [style]`: where `/planning` posts, the role it pings, its title (`{semaine}` = the dates, e.g. `21.12 / 27.12`) and its look (embed with the picture inside, or a plain message with the file below). Without a `debut:` date, `/planning` takes this week, or next week from Saturday on.
 - `retirer salon:` removes the features of a channel; `voir` lists what is on.
 
 ### One bot, many servers
@@ -224,6 +227,8 @@ Add one of these keys to a channel:
 - `"rolePanel": { "title", "description", "roles": ["role-id", ...] }` on a text channel: posts a menu of up to 25 roles. Picking a role toggles it (added if missing, removed if present); roles left unpicked are never touched. Roles with admin or moderation permissions are never given.
 
 Members who join a server built by the bot get a welcome embed in the welcome channel, in that server's colors, pointing to the rules (`settings.rulesChannelId`), the role menu and the ticket channel. Its title and message come from `/config bienvenue` (variables `{membre}`, `{serveur}`, `{nombre}`, `{pseudo}`). Only the home server keeps the Zero Limit welcome.
+
+`/config bienvenue style:carte` switches to a card: the server's name and logo on top, the title, the message if any, the member's avatar and the banner, without the rules/help links nor the member count (the member is already mentioned above the embed). `image:` uploads the banner; the bot keeps the file in `DATA_DIR/welcome-banners/` and sends it with each welcome, so it never expires. `banniere:aucune` removes it, `style:classique` brings the classic layout back.
 
 When a server's setup (`DATA_DIR/guild-setups/<guildId>.json`) has `bindings.memberRoleId`, every human who joins gets that role, after the rules screening if there is one. Members who joined while the bot was off get it at the next start.
 

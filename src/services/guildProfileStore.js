@@ -84,6 +84,10 @@ const sanitizeProfile = (raw = {}) => {
   if (title) profile.welcome.title = title;
   if (message) profile.welcome.message = message;
   if (bannerUrl && isHttpUrl(bannerUrl)) profile.welcome.bannerUrl = bannerUrl;
+  // Banner uploaded with /config bienvenue image:, stored in DATA_DIR/welcome-banners.
+  if (typeof welcome.bannerFile === 'string' && /^\d{5,25}\.(png|jpe?g|gif|webp)$/i.test(welcome.bannerFile)) profile.welcome.bannerFile = welcome.bannerFile;
+  // "carte": server name and logo on top, member avatar, banner, no links nor count.
+  if (welcome.style === 'carte') profile.welcome.style = 'carte';
   if (welcome.enabled === false) profile.welcome.enabled = false;
 
   // Website watched by the site status channel of this server.

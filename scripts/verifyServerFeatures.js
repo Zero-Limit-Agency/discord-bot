@@ -667,6 +667,173 @@ const main = async () => {
     assert(readGuildSetup(guild.id).bindings.memberRoleId === member.id, 'earlier bindings lost');
   });
 
+  await check('/planning posts the week with the upload; channels get automatic reactions', async () => {
+    const { Collection } = require('discord.js');
+    const { planningWeek, formatWeek, buildPlanningPayload } = require('../src/services/planningService');
+    const { parseEmojis, addAutoReactions } = require('../src/services/autoReactionService');
+
+    // Weeks: this week, next week from Saturday, a given day, next year, nonsense.
+    const week = (now, text) => { const w = planningWeek(now, text); return w ? formatWeek(w) : null; };
+    assert(week(new Date(2026, 11, 21)) === '21.12 / 27.12', week(new Date(2026, 11, 21)));
+    assert(week(new Date(2026, 11, 24)) === '21.12 / 27.12', 'thursday');
+    assert(week(new Date(2026, 11, 26)) === '28.12 / 03.01', 'saturday is for next week');
+    assert(week(new Date(2026, 11, 21), '02.11') === '02.11 / 08.11', 'given monday');
+    assert(week(new Date(2026, 11, 21), '4/11') === '02.11 / 08.11', 'given wednesday');
+    assert(planningWeek(new Date(2026, 11, 21), '05.01').start.getFullYear() === 2027, 'january means next year');
+    assert(planningWeek(new Date(2026, 11, 21), '31.02') === null && planningWeek(new Date(2026, 11, 21), 'lundi') === null, 'bad dates accepted');
+
+    const { guild } = createFakeGuild();
+    guild.id = '723456789012345678';
+    guild.name = 'Planning Test';
+    guild.emojis = { cache: new Collection([['1480689041841324187', { id: '1480689041841324187', name: 'NOWLogo', animated: false }]]) };
+    const parsed = parseEmojis('❤️ 👍✅ :NOWLogo: <:Other:123456789012345678> inconnu 👨‍👩‍👧', guild);
+    assert(JSON.stringify(parsed.emojis) === JSON.stringify(['❤️', '👍', '✅', '<:NOWLogo:1480689041841324187>', '<:Other:123456789012345678>', '👨‍👩‍👧']), JSON.stringify(parsed));
+    assert(parsed.unknown.join() === 'inconnu', JSON.stringify(parsed.unknown));
+
+    const sent = [];
+    const reacted = [];
+    const planning = {
+      id: '800000000000000001',
+      type: 0,
+      toString: () => '<#planning>',
+      permissionsFor: () => allowAll,
+      send: async (payload) => { sent.push(payload); return { url: 'https://discord.com/x', id: '1' }; },
+    };
+    const annonces = { id: '800000000000000002', toString: () => '<#annonces>' };
+    const role = { id: '800000000000000003', mentionable: true, toString: () => '<@&role>' };
+    guild.channels.cache.set(planning.id, planning);
+    guild.roles.cache.set(role.id, role);
+
+    const run = async (command, subcommand, values = {}) => {
+      const replies = [];
+      await require(`../src/commands/${command}`).execute({
+        guild,
+        guildId: guild.id,
+        channel: planning,
+        inGuild: () => true,
+        member: { permissions: allowAll, displayName: 'Fr33z3r' },
+        user: { id: '42', tag: 'owner' },
+        options: {
+          getSubcommand: () => subcommand,
+          getString: (key) => values[key] ?? null,
+          getChannel: (key) => values[key] ?? null,
+          getRole: (key) => values[key] ?? null,
+          getInteger: (key) => values[key] ?? null,
+          getBoolean: (key) => values[key] ?? null,
+          getAttachment: (key) => values[key] ?? null,
+        },
+        deferReply: async () => {},
+        reply: async (payload) => replies.push(payload),
+        editReply: async (payload) => replies.push(payload),
+      });
+      return replies.at(-1);
+    };
+
+    assert((await run('fonctions', 'reactions', { salon: annonces, emojis: 'bonjour' })).content.startsWith('Aucun emoji'), 'no emoji accepted');
+    assert((await run('fonctions', 'reactions', { salon: annonces, emojis: '❤️ 👍 ✅ :NOWLogo:' })).content.startsWith('✅'), 'reactions');
+    await run('fonctions', 'reactions', { salon: planning, emojis: '❤️ 👍' });
+    await run('fonctions', 'planning', { salon: planning, role, titre: '🗓️ NOW – Planning de la Semaine ({semaine})', titre_maj: '📢 NOW – Planning mis à jour ({semaine})' });
+    const setup = readGuildSetup(guild.id);
+    assert(setup.bindings.autoReactions.length === 2 && setup.bindings.autoReactions[0].emojis[3] === '<:NOWLogo:1480689041841324187>', JSON.stringify(setup.bindings.autoReactions));
+    assert(setup.bindings.planning.roleId === role.id && setup.bindings.planning.style === 'texte', JSON.stringify(setup.bindings.planning));
+
+    // Every new message of a chosen channel gets its reactions, in order; other channels none.
+    const message = (channelId, extra = {}) => ({ guild, channelId, react: async (emoji) => reacted.push(emoji), ...extra });
+    assert(await addAutoReactions(message(annonces.id)) === 4 && reacted.join(' ') === '❤️ 👍 ✅ <:NOWLogo:1480689041841324187>', reacted.join(' '));
+    assert(await addAutoReactions(message('999')) === 0 && await addAutoReactions(message(annonces.id, { system: true })) === 0, 'reacted outside the chosen channels');
+    reacted.length = 0;
+    const broken = message(annonces.id, { react: async (emoji) => { if (emoji === '👍') throw new Error('Unknown Emoji'); reacted.push(emoji); } });
+    assert(await addAutoReactions(broken) === 3, 'one failed reaction stopped the others');
+
+    // /planning: title with the week, a blank line, the role pinged, the text, the upload below.
+    const image = { url: 'https://cdn.discordapp.com/x/Planning Hebdo.png', name: 'Planning Hebdo.png', contentType: 'image/png' };
+    assert((await run('planning', null, { image, debut: 'lundi' })).content.includes('non comprise'), 'bad date posted');
+    assert(!sent.length, 'a refused planning was posted');
+    const done = await run('planning', null, { image, debut: '02.11' });
+    assert(done.content.includes('02.11 / 08.11'), done.content);
+    const post = sent[0];
+    assert(post.content.startsWith(`# 🗓️ NOW – Planning de la Semaine (02.11 / 08.11)\n\u200b\n<@&${role.id}>\n\nLe **planning de la semaine** est tombé 🩷\nNe ratez aucun match, live ou événement de la team !`), JSON.stringify(post.content));
+    assert(!post.embeds && post.allowedMentions.roles[0] === role.id && !post.allowedMentions.parse.length, 'role ping');
+    assert(post.files[0].name === 'Planning_Hebdo.png' && post.files[0].attachment === image.url, JSON.stringify(post.files));
+
+    await run('planning', null, { image, mise_a_jour: true, message: 'Ligne 1\\nLigne 2' });
+    assert(sent[1].content.startsWith('# 📢 NOW – Planning mis à jour (') && sent[1].content.endsWith('\n\nLigne 1\nLigne 2'), sent[1].content);
+
+    // Embed look: picture inside when it is an image, file below otherwise.
+    const branding = { color: 1, footer: 'x' };
+    const embedPost = buildPlanningPayload({ attachment: image, week: planningWeek(new Date(2026, 11, 21)), roleId: role.id, style: 'embed', branding });
+    const embed = embedPost.embeds[0].toJSON();
+    assert(embedPost.content === `<@&${role.id}>` && embed.title === '🗓️ Planning de la semaine (21.12 / 27.12)' && embed.image.url === 'attachment://Planning_Hebdo.png', JSON.stringify(embed));
+    const pdf = buildPlanningPayload({ attachment: { url: 'https://cdn/x.pdf', name: 'planning.pdf', contentType: 'application/pdf' }, week: planningWeek(new Date(2026, 11, 21)), update: true, style: 'embed', branding });
+    assert(pdf.embeds[0].toJSON().title.startsWith('📢 Planning mis à jour') && !pdf.embeds[0].toJSON().image && pdf.files.length === 1 && !pdf.content, 'pdf or update');
+
+    assert(await run('fonctions', 'retirer', { salon: planning }) && !readGuildSetup(guild.id).bindings.planning && readGuildSetup(guild.id).bindings.autoReactions.length === 1, 'retirer kept planning or reactions');
+  });
+
+  await check('welcome "carte": server on top, member avatar, uploaded banner kept by the bot, no links nor count', async () => {
+    const fs = require('node:fs');
+    const { createWelcomeMessage } = require('../src/embeds/welcomeEmbed');
+    const { guild } = createFakeGuild();
+    guild.id = '823456789012345678';
+    guild.name = 'NOW eSport';
+    guild.memberCount = 462;
+    guild.rulesChannelId = null;
+    const member = {
+      id: '77',
+      guild,
+      user: { username: 'Fr33z3r', displayAvatarURL: () => 'https://cdn.example/avatar.png' },
+      client: { user: { displayAvatarURL: () => 'https://cdn.example/bot.png' } },
+      toString: () => '<@77>',
+    };
+
+    const configure = async (values) => {
+      const replies = [];
+      await require('../src/commands/config').execute({
+        guild,
+        guildId: guild.id,
+        inGuild: () => true,
+        member: { permissions: allowAll },
+        user: { id: '42', tag: 'owner' },
+        options: {
+          getSubcommand: () => 'bienvenue',
+          getString: (key) => values[key] ?? null,
+          getBoolean: (key) => values[key] ?? null,
+          getAttachment: (key) => values[key] ?? null,
+        },
+        deferReply: async () => {},
+        reply: async (payload) => replies.push(payload),
+        editReply: async (payload) => replies.push(payload),
+      });
+      return replies.at(-1);
+    };
+
+    const realFetch = global.fetch;
+    global.fetch = async () => ({ ok: true, status: 200, arrayBuffer: async () => Buffer.from('jpeg-bytes') });
+    try {
+      const refused = await configure({ image: { url: 'https://cdn/x.txt', name: 'x.txt', contentType: 'text/plain', size: 3 } });
+      assert(refused.content.includes('PNG, JPG'), JSON.stringify(refused));
+      await configure({ style: 'carte', titre: 'WELCOME TO NOW 🩷', message: 'Never Out of Win', image: { url: 'https://cdn/b.jpg', name: 'banner.jpg', contentType: 'image/jpeg', size: 10 } });
+    } finally {
+      global.fetch = realFetch;
+    }
+
+    const profile = readGuildProfile(guild.id);
+    assert(profile.welcome.style === 'carte' && profile.welcome.bannerFile === `${guild.id}.jpg`, JSON.stringify(profile.welcome));
+    const message = createWelcomeMessage(member, null);
+    const embed = message.embeds[0].toJSON();
+    assert(embed.author.name === 'NOW eSport' && embed.title === 'WELCOME TO NOW 🩷' && embed.description === 'Never Out of Win', JSON.stringify(embed));
+    assert(embed.thumbnail.url === 'https://cdn.example/avatar.png' && embed.image.url === 'attachment://welcome-banner.jpg', JSON.stringify(embed));
+    assert(!embed.fields && !JSON.stringify(embed).includes('462') && !JSON.stringify(embed).includes('Fr33z3r'), 'card repeats the member or shows links');
+    assert(message.files.length === 1 && fs.readFileSync(message.files[0].attachment, 'utf8') === 'jpeg-bytes', JSON.stringify(message.files));
+
+    // "aucune" removes the stored banner; "classique" brings the old layout back.
+    await configure({ banniere: 'aucune', style: 'classique' });
+    const back = createWelcomeMessage(member, null);
+    assert(!back.files.length && !back.embeds[0].toJSON().image && !readGuildProfile(guild.id).welcome.style, 'banner or style not removed');
+    assert(!fs.existsSync(message.files[0].attachment), 'banner file left behind');
+    deleteGuildProfile(guild.id);
+  });
+
   await check('server update: a fresh build has no diff; style, AI edit, removal and manual deletions stay coherent', async () => {
     const { guild, calls } = createFakeGuild({ community: true });
     const prepared = await prepareServerSetup({ guild, templateSlug: 'communaute-esport', theme: 'violet' });

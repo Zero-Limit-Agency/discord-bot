@@ -3,6 +3,7 @@ const config = require('../config');
 const { readGuildProfile } = require('../services/guildProfileStore');
 const { fillTemplateText, resolveGuildBranding } = require('../services/guildBranding');
 const { resolveGuildLanguage, t } = require('../i18n');
+const { welcomeBannerAttachment } = require('../services/welcomeBannerStore');
 
 /*
  * Welcome embed sent when a member joins. Its content belongs to the server:
@@ -106,7 +107,34 @@ const createServerWelcomeEmbed = (member, setup, profile) => {
   return embed;
 };
 
-module.exports = (member, setup = null) => {
+/*
+ * "carte" style (/config bienvenue style:carte): the server's name and logo on
+ * top, the title, the message if any, the member's avatar and the banner.
+ * No links, no member count: the member is already mentioned above the embed.
+ */
+const createCardWelcomeEmbed = (member, profile, bannerName) => {
+  const branding = resolveGuildBranding(member.guild);
+  const welcome = profile?.welcome || {};
+  const language = resolveGuildLanguage(member.guild);
+  const values = {
+    member: `${member}`,
+    username: member.user.username,
+    server: branding.name,
+    count: member.guild.memberCount || '?',
+  };
+  const embed = new EmbedBuilder()
+    .setColor(branding.color)
+    .setAuthor({ name: branding.name.slice(0, 256), ...(branding.logoUrl ? { iconURL: branding.logoUrl } : {}) })
+    .setTitle(fillTemplateText(welcome.title || t(language, 'welcome.title'), values).slice(0, 256))
+    .setThumbnail(member.user.displayAvatarURL({ extension: 'png', size: 256 }));
+
+  if (welcome.message) embed.setDescription(fillTemplateText(welcome.message, values).slice(0, 4000));
+  if (bannerName) embed.setImage(`attachment://${bannerName}`);
+  else if (welcome.bannerUrl) embed.setImage(welcome.bannerUrl);
+  return embed;
+};
+
+const createWelcomeEmbed = (member, setup = null) => {
   const profile = readGuildProfile(member.guild?.id);
   const isUntouchedHomeServer = !setup && !profile && config.guildId && member.guild?.id === config.guildId;
 
@@ -114,3 +142,20 @@ module.exports = (member, setup = null) => {
     ? createZeroLimitWelcomeEmbed(member)
     : createServerWelcomeEmbed(member, setup, profile);
 };
+
+/** Everything to send: the embed and, for an uploaded banner, its file. */
+const createWelcomeMessage = (member, setup = null) => {
+  const profile = readGuildProfile(member.guild?.id);
+  const banner = welcomeBannerAttachment(profile?.welcome?.bannerFile);
+
+  if (profile?.welcome?.style === 'carte') {
+    return { embeds: [createCardWelcomeEmbed(member, profile, banner?.name)], files: banner ? [banner] : [] };
+  }
+
+  const embed = createWelcomeEmbed(member, setup);
+  if (banner) embed.setImage(`attachment://${banner.name}`);
+  return { embeds: [embed], files: banner ? [banner] : [] };
+};
+
+module.exports = createWelcomeEmbed;
+module.exports.createWelcomeMessage = createWelcomeMessage;
