@@ -81,6 +81,10 @@ module.exports = {
       return;
     }
 
+    if ((interaction.isMessageComponent?.() || interaction.isModalSubmit?.()) && interaction.customId?.startsWith('zl:')) {
+      return require('../components/controlPanel').handle(interaction);
+    }
+
     if (interaction.isMessageComponent?.()) {
       const handler = findComponentHandler(interaction);
 

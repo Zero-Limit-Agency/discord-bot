@@ -109,7 +109,7 @@ const handleTickets = async (interaction) => {
 
 const handleLogs = async (interaction) => {
   const channel = interaction.options.getChannel('salon', true);
-  const everything = interaction.options.getBoolean('tout') !== false;
+  const everything = interaction.options.getBoolean('tout') ?? readGuildSetup(interaction.guildId)?.bindings?.logEverything ?? true;
   const record = setBindings(interaction.guild, tagOf(interaction), { logsChannelId: channel.id, logEverything: everything });
   return record ? `✅ Logs dans ${channel}${everything ? ' : messages modifiés et supprimés, arrivées, départs, rôles, vocaux et salons.' : ' : tickets et alertes seulement.'}` : failed;
 };
@@ -201,10 +201,11 @@ const handlePublish = async (interaction) => {
 const handlePlanning = async (interaction) => {
   const channel = interaction.options.getChannel('salon', true);
   const role = interaction.options.getRole('role');
-  const title = interaction.options.getString('titre');
-  const updateTitle = interaction.options.getString('titre_maj');
-  const style = interaction.options.getString('style') || 'texte';
-  const record = setPlanning(interaction.guild, tagOf(interaction), { channelId: channel.id, roleId: role?.id, title, updateTitle, style });
+  const previous = readGuildSetup(interaction.guildId)?.bindings?.planning || {};
+  const title = interaction.options.getString('titre') ?? previous.title;
+  const updateTitle = interaction.options.getString('titre_maj') ?? previous.updateTitle;
+  const style = interaction.options.getString('style') || previous.style || 'texte';
+  const record = setPlanning(interaction.guild, tagOf(interaction), { channelId: channel.id, roleId: role?.id || previous.roleId, title, updateTitle, style });
 
   if (!record) return failed;
   return [
@@ -273,6 +274,7 @@ const HANDLERS = {
 };
 
 module.exports = {
+  buildSummary,
   data: new SlashCommandBuilder()
     .setName('fonctions')
     .setDescription('Brancher les fonctions du bot sur les salons et rôles existants du serveur.')

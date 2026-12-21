@@ -37,6 +37,11 @@ async function check() {
   }
   assert.equal(storage.banner(a, b + '.png'), null);
   const items = inventory(root);
+  const { disable } = require('../src/services/directCommands');
+  disable(a, 'tickets', { id: a });
+  assert.equal(storage.get(a, 'guild-setups').features.ticketPanels.length, 0);
+  assert.equal(storage.get(b, 'guild-setups').features.ticketPanels.length, 1);
+  assert.deepEqual(storage.get(a, 'guild-setups').bindings.staffRoleIds, [a]);
   assert.equal(items.length, 12);
   const bot = make(), pc = make();
   await transfer(items, bot);
