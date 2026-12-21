@@ -140,6 +140,9 @@ const handleSetup = async (interaction) => {
 
   const templateSlug = interaction.options.getString('template', true);
   const reset = interaction.options.getBoolean('reset') === true;
+  const confirmed = interaction.options.getBoolean('confirmer') === true;
+  if (readGuildSetup(interaction.guildId)) return interaction.editReply('Configuration existante protégée. Utilise /server modifier.');
+  if (reset && readMaintenanceState(interaction.guildId) && !confirmed) return interaction.editReply('Maintenance active. Confirme le nettoyage avec confirmer:oui.');
   const rollbackOnFailure = interaction.options.getBoolean('rollback') !== false;
   const style = interaction.options.getString('style');
   const theme = interaction.options.getString('couleur');
@@ -194,6 +197,9 @@ const handleSetup = async (interaction) => {
     return;
   }
 
+  if (reset && readMaintenanceState(interaction.guildId) && !confirmed) {
+    return button.update({ content: 'Maintenance activée depuis l’aperçu. Relance avec confirmation.', components: [], embeds: [] });
+  }
   if (button.customId === 'server-setup:cancel') {
     await button.update({ content: 'Construction annulée, rien n\'a été modifié.', embeds: [], components: [] });
     return;
@@ -433,7 +439,9 @@ const handleMaintenance = async (interaction) => {
   await interaction.deferReply(ephemeral);
 
   if (!enable) {
-    const result = await disableMaintenance(guild, { userTag: interaction.user.tag });
+    const restore = interaction.options.getBoolean('restaurer') !== false;
+    if (!restore && !interaction.options.getBoolean('confirmer')) return interaction.editReply('Ajoute confirmer:oui pour quitter sans restaurer les permissions ni réactiver l’accueil.');
+    const result = await disableMaintenance(guild, { restore, userTag: interaction.user.tag });
 
     if (result.errors) {
       await interaction.editReply({ content: result.errors.join('\n') });
@@ -441,7 +449,8 @@ const handleMaintenance = async (interaction) => {
     }
 
     const lines = [
-      result.ok ? '✅ **Maintenance terminée.** Les salons sont de nouveau visibles.' : '⚠️ **Maintenance terminée avec des erreurs.**',
+      result.ok ? '✅ **Maintenance terminée.**' : '⚠️ **Maintenance terminée avec des erreurs.**',
+      ...result.notes,
       `Salons restaurés : ${result.restored}${result.missing ? ` · ${result.missing} supprimés entre-temps (ignorés)` : ''}.`,
     ];
 
@@ -467,6 +476,7 @@ const handleMaintenance = async (interaction) => {
     result.ok ? '🔧 **Maintenance activée.**' : '⚠️ **Maintenance activée avec des erreurs.**',
     `Salons masqués : ${result.hidden - result.failed.length}/${result.hidden}.`,
     result.maintenanceChannel ? `Salon d'information : <#${result.maintenanceChannel.id}>.` : '',
+    require('../services/maintenanceCommunity').notice,
     'Toujours visibles : toi, les rôles au-dessus du bot et le bot.',
   ];
 
@@ -494,8 +504,11 @@ const handleModify = async (interaction) => {
   await interaction.deferReply(ephemeral);
 
   const request = interaction.options.getString('demande')?.trim() || null;
+  const confirmed = interaction.options.getBoolean('confirmer') === true;
+  if (readMaintenanceState(interaction.guildId) && !confirmed) return interaction.editReply('Maintenance active. Utilise confirmer:oui après vérification.');
   const removeOrphans = interaction.options.getBoolean('supprimer') === true;
   const prepared = await prepareServerUpdate({
+    confirmed,
     guild: interaction.guild,
     templateSlug: interaction.options.getString('template'),
     style: interaction.options.getString('style'),
@@ -580,6 +593,7 @@ const handleModify = async (interaction) => {
   });
 
   const result = await applyServerUpdate({
+    confirmed,
     guild: interaction.guild,
     setup: prepared.setup,
     planResult: prepared.planResult,
@@ -649,7 +663,8 @@ module.exports = {
       .addStringOption(themeOption)
       .addBooleanOption(featuresOption)
       .addBooleanOption((option) => option
-        .setName('reset')
+        .setName('confirmer').setDescription('Confirmer le nettoyage en maintenance.'))
+      .addBooleanOption((option) => option.setName('reset')
         .setDescription('Supprimer d\'abord les salons par défaut (serveur neuf uniquement).')
         .setRequired(false))
       .addBooleanOption((option) => option
@@ -672,7 +687,8 @@ module.exports = {
       .addStringOption(styleOption)
       .addStringOption(themeOption)
       .addBooleanOption((option) => option
-        .setName('supprimer')
+        .setName('confirmer').setDescription('Autoriser la modification en maintenance ou sur un serveur adopté.'))
+      .addBooleanOption((option) => option.setName('supprimer')
         .setDescription('Supprimer aussi ce qui n\'est plus dans le modèle (par défaut : non).')
         .setRequired(false)))
     .addSubcommand((subcommand) => subcommand
@@ -683,6 +699,8 @@ module.exports = {
         .setDescription('Activer ou désactiver la maintenance.')
         .setRequired(true)
         .addChoices({ name: 'Activer', value: 'on' }, { name: 'Désactiver', value: 'off' }))
+      .addBooleanOption(o => o.setName('restaurer').setDescription('Rétablir les permissions et l’accueil à la sortie (oui par défaut).'))
+      .addBooleanOption(o => o.setName('confirmer').setDescription('Confirmer la sortie sans restauration.'))
       .addStringOption((option) => option
         .setName('message')
         .setDescription('Texte affiché dans le salon maintenance (sinon un message par défaut).')

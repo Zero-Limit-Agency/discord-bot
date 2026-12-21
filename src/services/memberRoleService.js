@@ -48,12 +48,18 @@ const giveMemberRole = async (member, { acceptedRules = false } = {}) => {
   }
 };
 
+const matchesEmoji = (emoji, stored) => {
+  const custom = /^<a?:[^:]+:([0-9]+)>$/.exec(stored);
+  const normalize = value => String(value).replaceAll('\uFE0F', '');
+  return custom ? emoji.id === custom[1] : !emoji.id && normalize(emoji.name) === normalize(stored);
+};
+
 const handleRulesReaction = async (reaction, user) => {
   const { message } = reaction;
   const guild = message.guild;
   const rules = guild ? getRulesReaction(guild.id) : null;
 
-  if (!rules || user.bot || message.id !== rules.messageId || reaction.emoji.name !== rules.emoji) {
+  if (!rules || user.bot || message.id !== rules.messageId || !matchesEmoji(reaction.emoji, rules.emoji)) {
     return false;
   }
 
@@ -67,7 +73,7 @@ const MAX_REACTION_PAGE = 100;
 const fetchRulesReactionUserIds = async (guild, rules) => {
   const channel = guild.channels.cache.get(rules.channelId);
   const message = await channel?.messages.fetch(rules.messageId);
-  const reaction = message?.reactions.cache.find((entry) => entry.emoji.name === rules.emoji);
+  const reaction = message?.reactions.cache.find((entry) => matchesEmoji(entry.emoji, rules.emoji));
   const userIds = new Set();
   let page = null;
 
@@ -107,6 +113,7 @@ const catchUpMemberRoles = async (client) => {
 };
 
 module.exports = {
+  matchesEmoji,
   catchUpMemberRoles,
   giveMemberRole,
   handleRulesReaction,

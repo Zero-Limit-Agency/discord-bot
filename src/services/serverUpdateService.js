@@ -298,7 +298,18 @@ const placeAfterPrevious = async (guild, channel, step, steps, context, warnings
 /**
  * Applies a planned update. Returns the counts, the errors and the record.
  */
+// A legacy record has no provenance. Keep it until an explicit edit removes it.
+const mergeFeatures = (saved = {}, proposed = {}) => {
+  const merged = { ...saved };
+  for (const [key, items] of Object.entries(proposed)) {
+    const current = saved[key] || [];
+    merged[key] = [...current, ...items.filter(item => !current.some(old => old.channelId === item.channelId))];
+  }
+  return merged;
+};
+
 const applyServerUpdate = async ({
+  confirmed = false,
   guild,
   setup,
   planResult,
@@ -311,6 +322,9 @@ const applyServerUpdate = async ({
   onProgress = null,
 }) => {
   const context = createContext(guild, setup);
+  if (!confirmed && (setup.adopted || require('./maintenanceService').readMaintenanceState(guild.id))) {
+    throw new Error('Confirmation explicite requise.');
+  }
   const steps = getSteps(planResult);
   const errors = [];
   const warnings = [];
@@ -443,8 +457,8 @@ const applyServerUpdate = async ({
     theme: template.theme || current.theme || null,
     customTemplate: Boolean(customSource),
     created: context.created,
-    bindings: resolveTemplateBindings(template, context.created),
-    features: collectSetupFeatures(template, context.created),
+    bindings: { ...resolveTemplateBindings(template, context.created), ...current.bindings },
+    features: mergeFeatures(current.features, collectSetupFeatures(template, context.created)),
     updatedAt: new Date().toISOString(),
     updatedBy: userId,
   }));
@@ -485,6 +499,7 @@ const applyServerUpdate = async ({
  * it), its plan, the bot permission check and the diff. Read-only.
  */
 const prepareServerUpdate = async ({
+  confirmed = false,
   guild,
   templateSlug = null,
   style = null,
@@ -498,6 +513,9 @@ const prepareServerUpdate = async ({
     return { ok: false, stage: 'setup', errors: ['Aucun serveur construit par le bot ici : lance d\'abord `/server setup`.'] };
   }
 
+  if (setup.adopted && (!confirmed || !templateSlug)) {
+    return { ok: false, stage: 'template', errors: ['Serveur adopté. Sélectionne un modèle et confirmer:oui pour ajouter sa structure.'] };
+  }
   const slug = templateSlug || setup.templateSlug;
   let template = null;
   let customSource = null;
@@ -570,6 +588,7 @@ const prepareServerUpdate = async ({
 };
 
 module.exports = {
+  mergeFeatures,
   applyServerUpdate,
   buildTargetPlan,
   planServerUpdate,

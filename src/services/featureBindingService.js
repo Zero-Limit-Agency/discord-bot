@@ -55,15 +55,16 @@ const setBindings = (guild, userTag, values) => changeSetup(guild, userTag, (set
 const upsertByChannel = (list, entry) => [...(list || []).filter((item) => item.channelId !== entry.channelId), entry];
 
 const setTicketPanel = (guild, userTag, { channelId, categoryId, transcriptsChannelId, startNumber }) => changeSetup(guild, userTag, (setup) => {
-  // One panel: the button lives in one channel, the tickets open in one category.
-  const previous = (setup.features.ticketPanels || [])[0] || {};
-  setup.features.ticketPanels = [{
+  const panels = setup.features.ticketPanels || [];
+  const previous = panels.find(item => item.channelId === channelId) || {};
+  setup.features.ticketPanels = upsertByChannel(panels, {
+    ...previous,
     channelId,
-    categoryId: categoryId || null,
+    categoryId: categoryId || previous.categoryId || null,
     title: previous.title || '',
     description: previous.description || '',
     buttonLabel: previous.buttonLabel || '',
-  }];
+  });
 
   if (transcriptsChannelId) {
     setup.bindings.transcriptsChannelId = transcriptsChannelId;

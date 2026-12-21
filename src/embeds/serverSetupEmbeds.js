@@ -428,7 +428,7 @@ const createGuildSetupStatusEmbed = (record) => {
 
   return embed
     .setDescription(clip([
-      `Modèle : **${record.templateName || record.templateSlug}**`,
+      `Modèle : **${record.templateName || record.templateSlug || (record.adopted ? 'Serveur adopté' : 'Aucun modèle')}**`,
       `Créé le : ${formatDiscordDate(record.createdAt)}`,
       record.updatedAt ? `Modifié le : ${formatDiscordDate(record.updatedAt)}` : null,
       `${Object.keys(record.created.roles).length} rôles · ${Object.keys(record.created.categories).length} catégories · ${Object.keys(record.created.channels).length} salons`,
