@@ -1,7 +1,7 @@
 const path = require('node:path');
 const dotenv = require('dotenv');
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const parsePositiveInt = (value, fallback) => {
   const parsed = Number.parseInt(String(value || '').trim(), 10);
