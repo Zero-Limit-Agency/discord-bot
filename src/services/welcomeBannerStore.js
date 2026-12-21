@@ -37,15 +37,12 @@ const saveWelcomeBanner = async (guildId, attachment, fetchImpl = fetch) => {
   if (attachment.size > MAX_BYTES) return { error: 'La bannière dépasse 8 Mo.' };
 
   try {
-    const response = await fetchImpl(attachment.url);
-    if (!response.ok) return { error: `Discord n'a pas donné l'image (${response.status}).` };
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length > MAX_BYTES) return { error: 'La bannière dépasse 8 Mo.' };
-
+    if (!/^[0-9]{1,25}$/.test(guildId)) throw new Error('Serveur invalide.');
+    const bytes = await require('../utils/download').download(attachment, { max: MAX_BYTES, transport: fetchImpl });
     const file = `${guildId}.${extension}`;
     fs.mkdirSync(directory(), { recursive: true });
-    removeWelcomeBanner(guildId);
-    fs.writeFileSync(bannerPath(file), bytes);
+    fs.writeFileSync(bannerPath(file) + '.tmp', bytes);
+    fs.renameSync(bannerPath(file) + '.tmp', bannerPath(file));
     logger.info('Welcome banner saved', { guildId, bytes: bytes.length });
     return { file };
   } catch (error) {

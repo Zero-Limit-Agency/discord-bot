@@ -15,12 +15,11 @@ const getStaffRoleIds = (guildId) => {
 };
 
 /**
- * Bot owners (BOT_OWNER_IDS) run the server builder for clients. Without
- * the variable, anyone allowed by Discord permissions can use it.
+ * Bot owners (BOT_OWNER_IDS) run the server builder for clients. Empty owner lists fail closed.
  */
 const isBotOwner = (userId) => config.botOwnerIds.includes(String(userId || ''));
 const builderRestrictedToOwners = () => config.botOwnerIds.length > 0;
-const canUseServerBuilder = (userId) => !builderRestrictedToOwners() || isBotOwner(userId);
+const canUseServerBuilder = (userId) => isBotOwner(userId);
 
 const isStaffMember = (member) => {
   if (!member) {

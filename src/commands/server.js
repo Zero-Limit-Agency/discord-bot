@@ -189,7 +189,7 @@ const handleSetup = async (interaction) => {
   try {
     button = await message.awaitMessageComponent({
       componentType: ComponentType.Button,
-      filter: (component) => component.user.id === interaction.user.id && component.customId.startsWith('server-setup:'),
+      filter: (component) => component.user.id === interaction.user.id && ['server-setup:confirm', 'server-setup:cancel'].includes(component.customId),
       time: CONFIRM_TIMEOUT_MS,
     });
   } catch (error) {
@@ -265,7 +265,7 @@ const checkBuilderAccess = async (interaction, action) => {
     return false;
   }
 
-  if (!canManageServer(interaction.member)) {
+  if (!require('../utils/permissions').isBotOwner(interaction.user?.id) && !canManageServer(interaction.member)) {
     await interaction.reply({ content: `Il faut la permission **Gérer le serveur** pour ${action}.`, ...ephemeral });
     return false;
   }
@@ -356,7 +356,7 @@ const handleWipe = async (interaction) => {
   try {
     button = await message.awaitMessageComponent({
       componentType: ComponentType.Button,
-      filter: (component) => component.user.id === interaction.user.id && component.customId.startsWith('server-wipe:'),
+      filter: (component) => component.user.id === interaction.user.id && ['server-wipe:confirm', 'server-wipe:cancel'].includes(component.customId),
       time: CONFIRM_TIMEOUT_MS,
     });
   } catch (error) {
@@ -564,7 +564,7 @@ const handleModify = async (interaction) => {
   try {
     button = await message.awaitMessageComponent({
       componentType: ComponentType.Button,
-      filter: (component) => component.user.id === interaction.user.id && component.customId.startsWith('server-modify:'),
+      filter: (component) => component.user.id === interaction.user.id && ['server-modify:confirm', 'server-modify:cancel'].includes(component.customId),
       time: CONFIRM_TIMEOUT_MS,
     });
   } catch (error) {
@@ -739,7 +739,7 @@ module.exports = {
       return;
     }
 
-    if (!isStaffMember(interaction.member)) {
+    if (!require('../utils/permissions').isBotOwner(interaction.user?.id) && !isStaffMember(interaction.member)) {
       await interaction.reply({ content: 'You do not have permission to use this command.', ...ephemeral });
       return;
     }

@@ -45,7 +45,11 @@ async function restore(guild, data, notes) {
       ...prompt,
       options: prompt.options.map(option => ({
         ...option, channels: option.channels.filter(exists),
-        roles: option.roles.filter(id => guild.roles.cache.has(id)),
+        roles: option.roles.filter(id => {
+          const role = guild.roles.cache.get(id);
+          if (role && !require('./rolePanelService').isSelfAssignable(role)) throw new Error('Rôle non autorisé dans le parcours.');
+          return Boolean(role);
+        }),
       })).filter(option => option.channels.length || option.roles.length),
     })).filter(prompt => prompt.options.length);
     const next = { ...form, prompts, defaultChannels: form.defaultChannels.filter(exists) };

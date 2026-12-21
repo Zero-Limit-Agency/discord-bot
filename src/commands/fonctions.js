@@ -54,7 +54,7 @@ const handleRules = async (interaction) => {
     return 'Message introuvable dans ce salon. Donne son lien (clic droit > Copier le lien du message) ou son identifiant.';
   }
 
-  if (!role.editable) {
+  if (!require('../services/rolePanelService').isSelfAssignable(role)) {
     return `Le bot ne peut pas donner ${role} : ce rôle est au-dessus du sien.`;
   }
 
@@ -356,7 +356,7 @@ module.exports = {
       return;
     }
 
-    if (!canConfigure(interaction.member)) {
+    if (!require('../utils/permissions').isBotOwner(interaction.user?.id) && !canConfigure(interaction.member)) {
       await interaction.reply({ content: 'Il faut la permission **Gérer le serveur**.', ...ephemeral });
       return;
     }

@@ -32,12 +32,13 @@ const findComponentHandler = (interaction) => {
       return confirmCloseTicket;
     }
 
-    if (customId.startsWith(TICKET_RATE_PREFIX)) {
+    if (customId.startsWith(TICKET_RATE_PREFIX) && /^\d{1,20}:\d{1,20}:\d{1,20}:[1-5]$/.test(customId.slice(TICKET_RATE_PREFIX.length))) {
       return rateTicket;
     }
   }
 
   if (interaction.isStringSelectMenu?.() && customId.startsWith(ROLE_SELECT_PREFIX)) {
+    if (!/^(0|[1-9]\d{0,3})$/.test(customId.slice(ROLE_SELECT_PREFIX.length))) return null;
     const panelIndex = Number.parseInt(customId.slice(ROLE_SELECT_PREFIX.length), 10);
     return Number.isInteger(panelIndex) ? (current) => handleRoleSelect(current, panelIndex) : null;
   }

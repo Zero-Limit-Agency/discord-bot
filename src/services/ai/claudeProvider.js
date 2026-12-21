@@ -22,7 +22,7 @@ const getClient = () => {
   if (!client) {
     client = new AnthropicClient({
       ...(config.anthropicApiKey ? { apiKey: config.anthropicApiKey } : {}),
-      maxRetries: 2,
+      maxRetries: 0,
     });
   }
   return client;
@@ -64,6 +64,9 @@ const classifyError = (error) => {
 };
 
 const generateWithClaude = async (requestPayload, options = {}) => {
+  if (process.env.ALLOW_PAID_AI !== 'true' || !config.anthropicApiKey) {
+    return { ok: false, code: 'PAID_DISABLED', message: 'Appels payants désactivés.' };
+  }
   const startedAt = Date.now();
   const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : config.claudeTimeoutMs;
   const model = config.claudeModel;
@@ -76,7 +79,7 @@ const generateWithClaude = async (requestPayload, options = {}) => {
   const useFallbacks = FALLBACK_MODELS.has(model);
   const body = {
     model,
-    max_tokens: config.claudeMaxTokens,
+    max_tokens: Math.min(config.claudeMaxTokens, 32000),
     ...(system ? { system } : {}),
     messages,
     output_config: { effort: config.claudeEffort },

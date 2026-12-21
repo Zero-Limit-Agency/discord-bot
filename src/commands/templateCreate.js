@@ -110,7 +110,7 @@ module.exports = {
       .setDescription('Delete everything created by this run if a creation step fails (default: true).')
       .setRequired(false)),
   async execute(interaction) {
-    if (!isStaffMember(interaction.member) || !canUseServerBuilder(interaction.user.id)) {
+    if (!require('../utils/permissions').isBotOwner(interaction.user?.id) && !isStaffMember(interaction.member) || !canUseServerBuilder(interaction.user.id)) {
       await interaction.reply({
         content: 'Tu n\'as pas la permission d\'utiliser cette commande.',
         flags: MessageFlags.Ephemeral,

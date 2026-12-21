@@ -41,7 +41,7 @@ const flushServerLogs = async (guild) => {
   clearTimeout(queue.timer);
   const channel = guild.channels.cache.get(getGuildBinding(guild.id, 'logsChannelId'));
 
-  if (!channel) {
+  if (!require('../utils/privateChannel')(guild, channel)) {
     logger.warn('Logs channel not found', { guildId: guild.id });
     return;
   }
@@ -80,6 +80,7 @@ const logEvent = (guild, kind, title, lines) => {
     .setDescription(shorten(lines.filter(Boolean).join('\n'), 3500) || '—')
     .setTimestamp();
   const queue = queues.get(guild.id) || { embeds: [], timer: null };
+  if (queue.embeds.length >= 200) return;
   queue.embeds.push(embed);
 
   if (!queue.timer) {

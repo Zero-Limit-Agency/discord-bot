@@ -116,7 +116,7 @@ const createFakeGuild = ({ community = false } = {}) => {
       sent: [],
       posted: [],
       isTextBased: () => [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(options.type),
-      permissionsFor: () => allowAll,
+      permissionsFor: target => target === guild.roles.everyone ? { has: () => false } : allowAll,
       send: async (message) => {
         channel.sent.push(message);
         // What a later messages.fetch() returns: author, component ids, edit().
@@ -537,11 +537,14 @@ const main = async () => {
       });
       return replies.at(-1);
     };
-    const png = { url: 'https://cdn.example/icon.png', contentType: 'image/png', size: 1000 };
+    const realFetch = global.fetch;
+    const pixels = Buffer.from('89504e470d0a1a0a', 'hex');
+    global.fetch = async () => new Response(pixels);
+    const png = { url: 'https://cdn.discordapp.com/icon.png', contentType: 'image/png', size: 1000 };
 
     const done = await run({ nom: ' Faucons ', icone: png });
     assert(done.embeds?.length === 1, JSON.stringify(done));
-    assert(edits[0].nick === 'Faucons' && edits[0].avatar === png.url, JSON.stringify(edits[0]));
+    assert(edits[0].nick === 'Faucons' && pixels.equals(edits[0].avatar), JSON.stringify(edits[0]));
     assert(botRole.name === 'Faucons', `bot role ${botRole.name}`);
 
     // Only what was asked changes.
@@ -553,7 +556,7 @@ const main = async () => {
     assert(edits[3].nick === null && edits[3].avatar === null && edits[3].banner === null, JSON.stringify(edits[3]));
     assert(botRole.name === 'Zero Limit Bot', `bot role after reset ${botRole.name}`);
     await run({ banniere: png });
-    assert(edits[4].banner === png.url && !('nick' in edits[4]) && !('avatar' in edits[4]), JSON.stringify(edits[4]));
+    assert(pixels.equals(edits[4].banner) && !('nick' in edits[4]) && !('avatar' in edits[4]), JSON.stringify(edits[4]));
 
     // Refused before calling Discord.
     const refused = [
@@ -580,6 +583,7 @@ const main = async () => {
 
     failure = Object.assign(new Error('Invalid Form Body'), { code: 50035, rawError: { errors: { avatar: { _errors: [{ code: 'AVATAR_RATE_LIMIT' }] } } } });
     assert((await run({ icone: png })).content.includes('quelques minutes'), 'rate limit not explained');
+    global.fetch = realFetch;
     assert(!readGuildProfile(guild.id), 'bot profile leaked into the embed profile');
   });
 
@@ -591,7 +595,7 @@ const main = async () => {
     const reacted = [];
     const rulesMessage = { id: '600000000000000001', url: 'https://discord.com/channels/x/y/z', react: async (emoji) => reacted.push(emoji) };
     const rules = { id: '600000000000000010', name: 'règlement', messages: { fetch: async (id) => (id === rulesMessage.id ? rulesMessage : null) } };
-    const member = { id: '600000000000000020', editable: true, toString: () => '<@&600000000000000020>' };
+    const member = { id: '600000000000000020', permissions: { has: () => false }, editable: true, toString: () => '<@&600000000000000020>' };
     const staffA = '600000000000000021';
     const staffB = '600000000000000022';
     guild.roles.cache.set(member.id, member);
@@ -770,16 +774,20 @@ const main = async () => {
     const image = { url: 'https://cdn.discordapp.com/x/Planning Hebdo.png', name: 'Planning Hebdo.png', contentType: 'image/png' };
     assert((await run('planning', null, { image, debut: 'lundi' })).content.includes('non comprise'), 'bad date posted');
     assert(!sent.length, 'a refused planning was posted');
+    const realFetch = global.fetch;
+    const png = Buffer.from('89504e470d0a1a0a', 'hex');
+    global.fetch = async () => new Response(png);
     const done = await run('planning', null, { image, debut: '02.11' });
     assert(done.content.includes('02.11 / 08.11'), done.content);
     const post = sent[0];
     assert(post.content.startsWith(`# 🗓️ Exemple – Planning de la Semaine (02.11 / 08.11)\n\u200b\n<@&${role.id}>\n\nLe **planning de la semaine** est tombé 🩷\nNe ratez aucun match, live ou événement de la team !`), JSON.stringify(post.content));
     assert(!post.embeds && post.allowedMentions.roles[0] === role.id && !post.allowedMentions.parse.length, 'role ping');
-    assert(post.files[0].name === 'Planning_Hebdo.png' && post.files[0].attachment === image.url, JSON.stringify(post.files));
+    assert(post.files[0].name === 'Planning_Hebdo.png' && png.equals(post.files[0].attachment), JSON.stringify(post.files));
 
     await run('planning', null, { image, mise_a_jour: true, message: 'Ligne 1\\nLigne 2' });
     assert(sent[1].content.startsWith('# 📢 Exemple – Planning mis à jour (') && sent[1].content.endsWith('\n\nLigne 1\nLigne 2'), sent[1].content);
 
+    global.fetch = realFetch;
     // Embed look: picture inside when it is an image, file below otherwise.
     const branding = { color: 1, footer: 'x' };
     const embedPost = buildPlanningPayload({ attachment: image, week: planningWeek(new Date(2026, 11, 21)), roleId: role.id, style: 'embed', branding });
@@ -829,11 +837,12 @@ const main = async () => {
     };
 
     const realFetch = global.fetch;
-    global.fetch = async () => ({ ok: true, status: 200, arrayBuffer: async () => Buffer.from('jpeg-bytes') });
+    const jpeg = Buffer.from('ffd8ff012345', 'hex');
+    global.fetch = async () => new Response(jpeg);
     try {
       const refused = await configure({ image: { url: 'https://cdn/x.txt', name: 'x.txt', contentType: 'text/plain', size: 3 } });
       assert(refused.content.includes('PNG, JPG'), JSON.stringify(refused));
-      await configure({ style: 'carte', titre: 'WELCOME TO Exemple 🩷', message: 'Never Out of Win', image: { url: 'https://cdn/b.jpg', name: 'banner.jpg', contentType: 'image/jpeg', size: 10 } });
+      await configure({ style: 'carte', titre: 'WELCOME TO Exemple 🩷', message: 'Bienvenue à tous', image: { url: 'https://cdn.discordapp.com/b.jpg', name: 'banner.jpg', contentType: 'image/jpeg', size: 10 } });
     } finally {
       global.fetch = realFetch;
     }
@@ -842,10 +851,10 @@ const main = async () => {
     assert(profile.welcome.style === 'carte' && profile.welcome.bannerFile === `${guild.id}.jpg`, JSON.stringify(profile.welcome));
     const message = createWelcomeMessage(member, null);
     const embed = message.embeds[0].toJSON();
-    assert(embed.author.name === 'Exemple eSport' && embed.title === 'WELCOME TO Exemple 🩷' && embed.description === 'Never Out of Win', JSON.stringify(embed));
+    assert(embed.author.name === 'Exemple eSport' && embed.title === 'WELCOME TO Exemple 🩷' && embed.description === 'Bienvenue à tous', JSON.stringify(embed));
     assert(embed.thumbnail.url === 'https://cdn.example/avatar.png' && embed.image.url === 'attachment://welcome-banner.jpg', JSON.stringify(embed));
     assert(!embed.fields && !JSON.stringify(embed).includes('462') && !JSON.stringify(embed).includes('Fr33z3r'), 'card repeats the member or shows links');
-    assert(message.files.length === 1 && fs.readFileSync(message.files[0].attachment, 'utf8') === 'jpeg-bytes', JSON.stringify(message.files));
+    assert(message.files.length === 1 && jpeg.equals(fs.readFileSync(message.files[0].attachment)), JSON.stringify(message.files));
 
     // "aucune" removes the stored banner; "classique" brings the old layout back.
     await configure({ banniere: 'aucune', style: 'classique' });
@@ -1176,7 +1185,7 @@ const main = async () => {
     assert(privateMessages[0].payload.files[0].attachment.toString('utf8') === text, 'the owner got another transcript');
 
     // With a transcripts channel, the staff copy goes there. Closed DMs never block the closing.
-    const transcriptsChannel = { id: 'transcripts', sent: [], send: async (payload) => { transcriptsChannel.sent.push(payload); } };
+    const transcriptsChannel = { id: '333333333333333333', permissionsFor: () => ({ has: () => false }), sent: [], send: async (payload) => { transcriptsChannel.sent.push(payload); return { id: '123' }; } };
     guild.channels.cache.set(transcriptsChannel.id, transcriptsChannel);
     updateGuildSetup(guild.id, (setup) => ({ ...setup, bindings: { ...setup.bindings, transcriptsChannelId: transcriptsChannel.id } }));
     guild.client.users.fetch = async () => ({ send: async () => { throw new Error('Cannot send messages to this user'); } });
@@ -1208,7 +1217,7 @@ const main = async () => {
     assert(premiumTranscript.files[0].attachment.toString('utf8').startsWith('[PREMIUM] '), 'premium transcript header');
 
     // The owner rates the help from the private copy; the staff copy shows it.
-    const ratedMessage = { id: '333', embeds: [], edit: async (payload) => { ratedMessage.embeds = payload.embeds; } };
+    const ratedMessage = { author: { id: guild.members.me.id }, id: '333', embeds: [], edit: async (payload) => { ratedMessage.embeds = payload.embeds; } };
     transcriptsChannel.send = async (payload) => { ratedMessage.embeds = payload.embeds; return ratedMessage; };
     transcriptsChannel.messages = { fetch: async (id) => (id === ratedMessage.id ? ratedMessage : null) };
     let ownerCopy = null;
@@ -1216,7 +1225,7 @@ const main = async () => {
     await confirmCloseTicket({ ...closer, channel: { ...ticketChannel, id: 'rated-ticket', name: 'ticket-0009', delete: async () => {} } });
     const stars = ownerCopy.components[0].components;
     assert(stars.length === 5, 'no rating buttons in the private copy');
-    const rateClick = { isButton: () => true, customId: stars[3].data.custom_id, user: { id: '555' }, client: { guilds: { cache: new Map([[guild.id, guild]]) } }, update: async (payload) => { rateClick.updated = payload; } };
+    const rateClick = { isButton: () => true, customId: stars[3].data.custom_id, user: { id: closer.user.id }, client: { guilds: { cache: new Map([[guild.id, guild]]) } }, update: async (payload) => { rateClick.updated = payload; } };
     assert(rateClick.customId.length <= 100, 'rating button id too long');
     await findComponentHandler(rateClick)(rateClick);
     assert(rateClick.updated.components.length === 0, 'the ticket can be rated twice');
@@ -1480,7 +1489,7 @@ const main = async () => {
     const memberUpdate = require('../src/events/guildMemberUpdate');
     const { guild } = createFakeGuild();
     guild.id = '423456789012345678';
-    const role = { id: '777', name: 'Member', editable: true };
+    const role = { id: '777', name: 'Member', editable: true, permissions: { has: () => false } };
     guild.roles.cache.set(role.id, role);
     const makeMember = (id, { bot = false, pending = false, inGuild = guild } = {}) => {
       const owned = new Map();
@@ -1531,7 +1540,7 @@ const main = async () => {
     const reactionAdd = require('../src/events/messageReactionAdd');
     const { guild } = createFakeGuild();
     guild.id = '523456789012345678';
-    const role = { id: '777', name: 'Member', editable: true };
+    const role = { id: '777', name: 'Member', editable: true, permissions: { has: () => false } };
     guild.roles.cache.set(role.id, role);
     const rulesReaction = { channelId: 'rules', messageId: 'm1', emoji: '✅' };
     saveGuildSetup({ guildId: guild.id, templateName: 'x', runtimeRefs: {} });
@@ -1672,6 +1681,15 @@ const main = async () => {
       };
     };
 
+    config.botOwnerIds.length = 0;
+    await interactionCreate.execute(make('222222222222222222'));
+    assert(!ran.length, 'empty allowlist must refuse');
+    const denied = make('222222222222222222');
+    denied.isAutocomplete = () => true;
+    denied.respond = async choices => { denied.suggestions = choices; };
+    command.autocomplete = async () => { throw new Error('unexpected lookup'); };
+    await interactionCreate.execute(denied);
+    assert(denied.suggestions?.length === 0, 'autocomplete leaked');
     config.botOwnerIds.push('111111111111111111');
     try {
       const stranger = make('222222222222222222');
@@ -1746,6 +1764,23 @@ const main = async () => {
     assert(removeSubscription(guild.id, channelId) && !listGuildSubscriptions(guild.id).length, 'subscription not removed');
   });
 
+  await check('bounded downloads and dangerous roles', async () => {
+    const { download } = require('../src/utils/download');
+    const rejects = require('node:assert/strict').rejects;
+    const file = { url: 'https://cdn.discordapp.com/file', contentType: 'image/png' };
+    const transport = async () => new Response('invalid');
+    await rejects(download(file, { transport, max: 2 }), /volumineux/);
+    await rejects(download(file, { transport }), /Contenu/);
+    await rejects(download({ ...file, name: '../image' }, { transport }), /origine/);
+    await rejects(download({ ...file, url: 'https://example.org' }, { transport }), /origine/);
+    for (const key of ['Administrator', 'ManageGuild', 'ManageRoles', 'KickMembers', 'BanMembers']) {
+      assert(!isSelfAssignable({ editable: true, permissions: new PermissionsBitField([PermissionsBitField.Flags[key]]) }), key);
+    }
+    const { generateWithClaude } = require('../src/services/ai/claudeProvider');
+    process.env.ALLOW_PAID_AI = 'false';
+    assert((await generateWithClaude({})).code === 'PAID_DISABLED', 'paid calls enabled');
+  });
+
   await check('components route only the bot panels', async () => {
     const button = (customId) => ({ customId, isButton: () => true, isStringSelectMenu: () => false });
     const menu = (customId) => ({ customId, isButton: () => false, isStringSelectMenu: () => true });
@@ -1754,6 +1789,8 @@ const main = async () => {
     assert(findComponentHandler(button('ticket:close-confirm')), 'ticket close confirmation not routed');
     assert(findComponentHandler(menu('roles:select:0')), 'role menu not routed');
     assert(!findComponentHandler(button('server:setup:confirm')), 'command collector button hijacked');
+    assert(!findComponentHandler(menu('roles:select:1bad')), 'partial suffix');
+    assert(!findComponentHandler(button('ticket:rate:1:2:3:6')), 'invalid rating');
     assert(!findComponentHandler(menu('roles:select:x')), 'bad role menu id accepted');
   });
 

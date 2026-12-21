@@ -46,6 +46,7 @@ const loadEvents = (client) => {
 
 const createClient = ({ messageContent = true } = {}) => {
   const client = new Client({
+    allowedMentions: { parse: [], repliedUser: false },
     intents: [
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMembers,
