@@ -72,7 +72,8 @@ module.exports = {
       }
 
       try {
-        await autocompleteCommand.autocomplete(interaction);
+        if (!interaction.guildId) return interaction.respond([]);
+        await require('../services/draftTemplateStore').inGuild(interaction.guildId, () => autocompleteCommand.autocomplete(interaction));
       } catch (error) {
         logger.warn('Autocomplete failed', { command: interaction.commandName, error: error.message });
         await interaction.respond([]).catch(() => null);
@@ -156,7 +157,8 @@ module.exports = {
     try {
       const store = require('../services/store');
       await store.log(interaction.guildId, interaction.user.id, interaction.commandName);
-      await store.as(interaction.user.id, () => require('../services/ai/aiClient').withBudget(() => command.execute(interaction)));
+      await store.as(interaction.user.id, () => require('../services/draftTemplateStore').inGuild(interaction.guildId,
+        () => require('../services/ai/aiClient').withBudget(() => command.execute(interaction))));
       await store.flush();
       logger.info('Slash command executed', {
         command: interaction.commandName,

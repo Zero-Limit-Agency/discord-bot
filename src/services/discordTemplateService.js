@@ -4,7 +4,7 @@ const logger = require('../utils/logger');
 const { normalizeTemplate } = require('./templateNormalizer');
 const { repairTemplate } = require('./templateRepairService');
 const {
-  draftTemplatesDirectoryPath,
+  directory: draftDirectory,
   officialTemplatesDirectoryPath,
 } = require('./draftTemplateStore');
 
@@ -17,7 +17,7 @@ const templateSearchDirectories = [
   },
   {
     source: 'draft',
-    directoryPath: draftTemplatesDirectoryPath,
+    get directoryPath() { return draftDirectory(); },
   },
 ];
 
@@ -49,7 +49,7 @@ const listTemplateFiles = () => {
 
   templateSearchDirectories.forEach(({ source, directoryPath }) => {
     if (!fs.existsSync(directoryPath)) {
-      logger.warn('Discord template directory is missing', { path: directoryPath, source });
+      if (source !== 'draft') logger.warn('Discord template directory is missing', { path: directoryPath, source });
       return;
     }
 

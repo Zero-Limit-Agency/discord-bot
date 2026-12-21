@@ -190,7 +190,19 @@ const diffChannel = (guild, live, step, context, autoNamed) => {
 /**
  * Compares the target plan with the server. Read-only.
  */
-const planServerUpdate = ({ guild, setup, planResult }) => {
+const planServerUpdate = ({ guild, setup, planResult, baseline }) => {
+  const prior = new Map(getSteps(baseline).map(step => [step.action + ':' + step.templateRef, step.payload]));
+  function intentional(step, fields) {
+    if (!baseline) return fields;
+    const previous = prior.get(step.action + ':' + step.templateRef);
+    if (!previous) return [];
+    const keys = {
+      nom: 'name', sujet: 'topic', limite: 'userLimit', catégorie: 'parent', couleur: 'color',
+      'affiché à part': 'hoist', mentionnable: 'mentionable',
+      permissions: step.action === ACTIONS.role ? 'permissions' : 'permissionOverwrites',
+    };
+    return fields.filter(field => !require('node:util').isDeepStrictEqual(previous[keys[field]], step.payload[keys[field]]));
+  }
   const context = createContext(guild, setup);
   const steps = getSteps(planResult);
   const template = planResult.template || {};
@@ -217,7 +229,7 @@ const planServerUpdate = ({ guild, setup, planResult }) => {
     }
 
     if (kind === 'role') {
-      const fields = diffRole(live, step.payload);
+      const fields = intentional(step, diffRole(live, step.payload));
 
       if (!fields.length) {
         changes.unchanged += 1;
@@ -231,7 +243,9 @@ const planServerUpdate = ({ guild, setup, planResult }) => {
     }
 
     const autoNamed = Boolean(step.payload?.counter) || ref === statusRef;
-    const { fields, typeMismatch } = diffChannel(guild, live, step, context, autoNamed);
+    const diff = diffChannel(guild, live, step, context, autoNamed);
+    const { typeMismatch } = diff;
+    const fields = intentional(step, diff.fields);
 
     if (typeMismatch) {
       changes.skipped.push({ ...entry, reason: 'le type de salon a changé : supprime-le pour qu\'il soit recréé' });
@@ -267,7 +281,7 @@ const resolveOverwrites = (payloadOverwrites, context) => (payloadOverwrites || 
 
 // Keeps what the template does not manage (members, roles made by hand).
 const mergeOverwrites = (live, payloadOverwrites, context) => {
-  const managed = context.managedRoleIds();
+  const managed = new Set(resolveOverwrites(payloadOverwrites, context).map(o => o.id));
   const kept = [...(live.permissionOverwrites?.cache?.values?.() || [])]
     .filter((overwrite) => !managed.has(overwrite.id))
     .map((overwrite) => ({ id: overwrite.id, type: overwrite.type, allow: overwrite.allow, deny: overwrite.deny }));
@@ -299,6 +313,8 @@ const placeAfterPrevious = async (guild, channel, step, steps, context, warnings
  * Applies a planned update. Returns the counts, the errors and the record.
  */
 // A legacy record has no provenance. Keep it until an explicit edit removes it.
+const currentSourceWasReplaced = (setup, slug) => setup.customTemplate && slug && slug !== setup.templateSlug;
+
 const mergeFeatures = (saved = {}, proposed = {}) => {
   const merged = { ...saved };
   for (const [key, items] of Object.entries(proposed)) {
@@ -322,7 +338,13 @@ const applyServerUpdate = async ({
   onProgress = null,
 }) => {
   const context = createContext(guild, setup);
-  if (!confirmed && (setup.adopted || require('./maintenanceService').readMaintenanceState(guild.id))) {
+  const maintenance = require('./maintenanceService');
+  await require('./store').refresh();
+  if (!require('node:util').isDeepStrictEqual(readGuildSetup(guild.id), setup)) {
+    throw new Error('Configuration modifiée depuis l’aperçu. Recommence la prévisualisation.');
+  }
+  const active = maintenance.readMaintenanceState(guild.id);
+  if (!confirmed && (setup.adopted || active)) {
     throw new Error('Confirmation explicite requise.');
   }
   const steps = getSteps(planResult);
@@ -364,7 +386,7 @@ const applyServerUpdate = async ({
           } else {
             const type = kind === 'category' ? ChannelType.GuildCategory : effectiveType(guild, payload.type);
             const isVoice = VOICE_LIKE.has(type);
-            createdObject = await guild.channels.create({
+            createdObject = await require('./maintenanceService').createTemplateChannel(guild, {
               name: payload.counter ? String(payload.name).replace(/\{count\}/g, '0') : payload.name,
               type,
               topic: kind === 'channel' && !isVoice ? payload.topic : undefined,
@@ -388,14 +410,13 @@ const applyServerUpdate = async ({
           const live = context.liveOf(kind, step.templateRef);
 
           if (kind === 'role') {
-            await live.edit({
-              name: payload.name,
-              colors: { primaryColor: parseColor(payload.color) },
-              hoist: Boolean(payload.hoist),
-              mentionable: Boolean(payload.mentionable),
-              permissions: new PermissionsBitField(asBigInt(payload.permissions)),
-              reason: reason(step.templateRef),
-            });
+            const patch = { reason: reason(step.templateRef) };
+            if (entry.fields.includes('nom')) patch.name = payload.name;
+            if (entry.fields.includes('couleur')) patch.colors = { primaryColor: parseColor(payload.color) };
+            if (entry.fields.includes('affiché à part')) patch.hoist = Boolean(payload.hoist);
+            if (entry.fields.includes('mentionnable')) patch.mentionable = Boolean(payload.mentionable);
+            if (entry.fields.includes('permissions')) patch.permissions = new PermissionsBitField(asBigInt(payload.permissions));
+            await live.edit(patch);
           } else {
             // One edit per channel: Discord limits renames per channel.
             const changes = { reason: reason(step.templateRef) };
@@ -407,6 +428,7 @@ const applyServerUpdate = async ({
               changes.lockPermissions = false;
             }
             if (entry.fields.includes('permissions')) {
+              if (maintenance.readMaintenanceState(guild.id)) throw new Error('Permissions protégées pendant la maintenance.');
               changes.permissionOverwrites = mergeOverwrites(live, payload.permissionOverwrites, context);
             }
             await live.edit(changes);
@@ -448,6 +470,8 @@ const applyServerUpdate = async ({
     delete context.created[BUCKETS[orphan.kind]][orphan.ref];
   });
 
+  if (active && counts.created) await maintenance.hideNewChannels(guild, { backupOnly: true });
+
   const template = planResult.template;
   const record = updateGuildSetup(guild.id, (current) => ({
     ...current,
@@ -455,7 +479,7 @@ const applyServerUpdate = async ({
     templateName: template.name || current.templateName,
     style: template.style || current.style || null,
     theme: template.theme || current.theme || null,
-    customTemplate: Boolean(customSource),
+    customTemplate: Boolean(customSource || (current.customTemplate && !currentSourceWasReplaced(current, templateSlug))),
     created: context.created,
     bindings: { ...resolveTemplateBindings(template, context.created), ...current.bindings },
     features: mergeFeatures(current.features, collectSetupFeatures(template, context.created)),
@@ -463,13 +487,14 @@ const applyServerUpdate = async ({
     updatedBy: userId,
   }));
 
-  if (customSource) {
+  if (record && customSource) {
     saveGuildTemplate(guild.id, customSource);
-  } else {
+  } else if (record && currentSourceWasReplaced(setup, templateSlug)) {
     deleteGuildTemplate(guild.id);
   }
 
   if (record) {
+    await require('./store').flush();
     seedGuildProfileFromTemplate(guild.id, template, userId, { overwriteColor: themeChanged });
 
     if (record.liveFeatures !== false) {
@@ -516,6 +541,15 @@ const prepareServerUpdate = async ({
   if (setup.adopted && (!confirmed || !templateSlug)) {
     return { ok: false, stage: 'template', errors: ['Serveur adopté. Sélectionne un modèle et confirmer:oui pour ajouter sa structure.'] };
   }
+  const source = readCurrentSource(guild.id, setup);
+  if (!setup.adopted && (!source || (setup.customTemplate && !source.custom))) {
+    return { ok: false, stage: 'template', errors: ['Modèle initial indisponible. Configuration conservée.'] };
+  }
+  const baseline = source && buildTargetPlan({
+    templateSlug: setup.templateSlug, template: source.template,
+    style: setup.style, theme: setup.theme, liveFeatures: setup.liveFeatures !== false,
+  });
+  if (baseline && !baseline.ok) return baseline;
   const slug = templateSlug || setup.templateSlug;
   let template = null;
   let customSource = null;
@@ -577,7 +611,7 @@ const prepareServerUpdate = async ({
     ok: true,
     setup,
     planResult: target.planResult,
-    update: planServerUpdate({ guild, setup, planResult: target.planResult }),
+    update: planServerUpdate({ guild, setup, planResult: target.planResult, baseline: baseline?.planResult }),
     notes,
     customSource,
     templateSlug: slug,

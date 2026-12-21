@@ -4,7 +4,7 @@ const { getGuildBinding } = require('./guildSetupStore');
 /*
  * Automatic reactions: every new message in a chosen channel (announcements,
  * planning...) gets the server's reactions, the bot's own posts included.
- * Set with /fonctions reactions, stored as bindings.autoReactions.
+ * Set with /reactions, stored as bindings.autoReactions.
  */
 
 const MAX_EMOJIS = 10;
@@ -78,7 +78,7 @@ const addAutoReactions = async (message) => {
 
 /**
  * Automatic publishing: a new message in an announcement channel chosen with
- * /fonctions publier is published to the servers that follow the channel,
+ * /publier is published to the servers that follow the channel,
  * as if someone clicked "Publish". Discord allows 10 per hour per channel.
  */
 const publications = new Map();

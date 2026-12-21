@@ -1,7 +1,7 @@
 /**
  * Builds a server from a template on a real Discord guild, without slash commands.
  *
- *   npm run live-setup -- --guild <id> --template <slug> [--style <style>] [--theme <couleur>] [--reset] [--check]
+ *   npm run live-setup -- --guild <id> --template <slug> [--style <style>] [--theme <couleur>] [--reset] [--check | --apply] [--confirm <id>]
  *
  * --check only reads the guild (channels, roles, bot position) and runs the
  * preparation (dry run, permissions, preflight). Nothing is created or deleted.
@@ -12,7 +12,7 @@ const logger = require('../src/utils/logger');
 const { prepareServerSetup, runServerSetup } = require('../src/services/serverSetupService');
 
 const parseArgs = (argv) => {
-  const args = { guild: null, template: null, style: null, theme: null, reset: false, check: false, rollback: true };
+  const args = { guild: null, template: null, style: null, theme: null, reset: false, check: true, rollback: true };
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -31,7 +31,9 @@ const parseArgs = (argv) => {
       case '--style': args.style = next(); break;
       case '--theme': args.theme = next(); break;
       case '--reset': args.reset = true; break;
-      case '--check': args.check = true; break;
+      case '--check': args.readOnly = true; break;
+      case '--apply': args.check = false; break;
+      case '--confirm': args.confirm = next(); break;
       case '--no-rollback': args.rollback = false; break;
       default: throw new Error(`Unknown argument: ${arg}`);
     }
@@ -41,6 +43,9 @@ const parseArgs = (argv) => {
     throw new Error('--guild <id> is required (numeric Discord ID).');
   }
 
+  if (!args.check && (args.readOnly || (args.reset && args.confirm !== args.guild))) {
+    throw new Error('Options incompatibles ou --confirm <id> manquant pour le nettoyage.');
+  }
   if (!args.check && !args.template) {
     throw new Error('--template <slug> is required.');
   }
@@ -85,8 +90,12 @@ const printResultLines = (title, lines) => {
   }
 };
 
-const main = async () => {
-  const args = parseArgs(process.argv.slice(2));
+const store = require('../src/services/store');
+const main = async (args) => {
+  await store.start();
+  if (!args.check && require('../src/services/maintenanceService').readMaintenanceState(args.guild)) {
+    throw new Error('Maintenance active. Utilise la commande avec confirmation sur le serveur.');
+  }
 
   if (!config.discordToken) {
     throw new Error('Missing DISCORD_TOKEN in environment variables.');
@@ -183,12 +192,17 @@ const main = async () => {
     exitCode = run.finalStatus === 'success' ? 0 : 1;
   } finally {
     await client.destroy();
+    await store.flush();
   }
 
   return exitCode;
 };
 
-main()
+module.exports = { parseArgs };
+if (require.main === module) Promise.resolve().then(() => {
+  const args = parseArgs(process.argv.slice(2));
+  return require('../src/services/draftTemplateStore').inGuild(args.guild, () => main(args));
+})
   .then((code) => {
     process.exitCode = code;
   })

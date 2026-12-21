@@ -3,7 +3,7 @@ const { EmbedBuilder } = require('discord.js');
 /*
  * Weekly planning post (/planning): the uploaded picture or file, the week's
  * dates, the server's planning role and the server's color. The texts can be
- * changed per server with /fonctions planning (title) or per post (message).
+ * changed per server with /planning-config (title) or per post (message).
  */
 
 const DAY = 24 * 60 * 60 * 1000;

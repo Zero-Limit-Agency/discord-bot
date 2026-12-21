@@ -888,13 +888,21 @@ const main = async () => {
     assert(idle.planResult.template.theme === 'violet', 'stored theme not reused');
 
     // 2. A style change only renames, once per channel, and converges.
+    const customChannel = guild.channels.cache.get(readGuildSetup(guild.id).created.channels.general);
+    customChannel.topic = 'Sujet saisi manuellement';
     const restyle = await prepareServerUpdate({ guild, style: 'pipe' });
     assert(restyle.update.create.length === 0 && restyle.update.update.length > 10, describe(restyle.update));
     assert(restyle.update.update.every((entry) => entry.fields.join() === 'nom'), describe(restyle.update));
     const counterRef = restyle.planResult.plan.phases.flatMap((phase) => phase.steps).find((step) => step.payload?.counter)?.templateRef;
     assert(!restyle.update.update.some((entry) => entry.ref === counterRef), 'counter channel renamed by a style change');
     const editsBefore = calls.filter((call) => call.op === 'editChannel').length;
+    let stale = false;
+    try {
+      await applyServerUpdate({ guild, setup: { ...restyle.setup, style: 'obsolete' }, update: restyle.update, planResult: restyle.planResult });
+    } catch (error) { stale = error.message.includes('aperçu'); }
+    assert(stale, 'stale preview accepted');
     const restyled = await applyServerUpdate({ guild, setup: restyle.setup, planResult: restyle.planResult, update: restyle.update, userId: '42' });
+    assert(customChannel.topic === 'Sujet saisi manuellement', 'manual topic overwritten');
     assert(restyled.ok, restyled.errors.join(' | '));
     assert(calls.filter((call) => call.op === 'editChannel').length - editsBefore === restyle.update.update.filter((entry) => entry.kind !== 'role').length, 'more than one edit per channel');
     clearGuildSetupCache();

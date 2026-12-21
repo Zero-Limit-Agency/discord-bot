@@ -15,7 +15,8 @@ const exclusive = fn => async (guild, options) => {
 
 async function backup(guild, state) {
   // A failed private backup must never silently discard the active snapshot.
-  if (!guild.client?.users || !config.botOwnerIds.length) return;
+  if (!guild.client?.users) return;
+  if (!config.botOwnerIds.length) throw new Error('BOT_OWNER_IDS requis pour la sauvegarde privée.');
   const owner = await guild.client.users.fetch(config.botOwnerIds[0]);
   await owner.send({ files: [{ attachment: Buffer.from(JSON.stringify(state)), name: 'maintenance-' + guild.id + '.json' }] });
 }
@@ -27,7 +28,7 @@ const logger = require('../utils/logger');
 const { createGuildEmbed, resolveGuildBranding } = require('./guildBranding');
 
 /*
- * Maintenance mode (/server maintenance): every channel is hidden from the
+ * Maintenance mode (/maintenance): every channel is hidden from the
  * members, except one read-only "maintenance" channel that explains why.
  *
  * Still visible: roles at or above the bot (they are out of its reach), the
@@ -171,12 +172,14 @@ const enableMaintenance = async (guild, { message = DEFAULT_MESSAGE, userTag = '
     }
   }
 
+  const hiddenCount = plan.toHide.length - failed.length;
   let maintenanceChannel = null;
 
   try {
     maintenanceChannel = await createMaintenanceChannel(guild, message || DEFAULT_MESSAGE, reason);
     state.maintenanceChannelId = maintenanceChannel.id;
     await writeMaintenanceState(guild.id, state);
+    await backup(guild, state);
   } catch (error) {
     failed.push({ name: MAINTENANCE_CHANNEL_NAME, error: error.message });
   }
@@ -185,7 +188,7 @@ const enableMaintenance = async (guild, { message = DEFAULT_MESSAGE, userTag = '
 
   return {
     ok: failed.length === 0,
-    hidden: plan.toHide.length,
+    hidden: plan.toHide.length, hiddenCount,
     failed,
     community: plan.community,
     adminRoles: plan.adminRoles,
@@ -197,13 +200,14 @@ const enableMaintenance = async (guild, { message = DEFAULT_MESSAGE, userTag = '
  * Hides channels created during maintenance (for example by /server setup)
  * and records their permissions, so `off` reveals them like the others.
  */
-const hideNewChannels = async (guild) => {
+const hideNewChannels = async (guild, { backupOnly = false } = {}) => {
   const state = readMaintenanceState(guild.id);
 
   if (!state) {
     return { hidden: 0, failed: [] };
   }
 
+  if (backupOnly) return backup(guild, state);
   const known = new Set([...(state.channels || []).map((snapshot) => snapshot.id), state.maintenanceChannelId]);
   const fresh = planMaintenance(guild).toHide.filter((channel) => !known.has(channel.id));
   const failed = [];
@@ -240,9 +244,23 @@ const disableMaintenance = async (guild, { restore = true, userTag = 'owner' } =
   let missing = 0;
 
   const notes = [community.notice];
+  if (!state.native || !restore) await backup(guild, state);
   if (!restore) {
-    await backup(guild, state);
     notes.push('Permissions conservées. Fonctions natives laissées en l’état.');
+  }
+  // Preflight every channel before reopening any of them.
+  if (restore) {
+    for (const snapshot of state.channels) {
+      const current = guild.channels.cache.get(snapshot.id);
+      if (!current || !snapshot.hidden) continue;
+      const live = canonical(serializeOverwrites(current));
+      const keep = ([id, type]) => type !== OverwriteType.Role || guild.roles.cache.has(id);
+      const hidden = JSON.stringify(JSON.parse(snapshot.hidden).filter(keep));
+      const original = JSON.stringify(JSON.parse(canonical(snapshot.overwrites)).filter(keep));
+      if (live !== hidden && live !== original) failed.push({ name: snapshot.name, error: 'Permissions modifiées' });
+    }
+    if (failed.length) return { ok: false, restored, missing, failed, notes: [...notes,
+      'Permissions modifiées depuis la sauvegarde. Aucun salon rouvert. Vérifie la matrice avant de choisir la sortie sans restauration.'] };
   }
   for (const snapshot of restore ? state.channels : []) {
     const channel = guild.channels.cache.get(snapshot.id);
@@ -253,10 +271,6 @@ const disableMaintenance = async (guild, { restore = true, userTag = 'owner' } =
     }
 
     try {
-      const live = canonical(serializeOverwrites(channel));
-      if (snapshot.hidden && live !== snapshot.hidden && live !== canonical(snapshot.overwrites)) {
-        throw new Error('Permissions modifiées pendant la maintenance, restauration suspendue.');
-      }
       await channel.permissionOverwrites.set(deserializeOverwrites(snapshot.overwrites.filter(o => o.type !== OverwriteType.Role || guild.roles.cache.has(o.id))), reason);
       restored += 1;
     } catch (error) {
@@ -285,7 +299,27 @@ const disableMaintenance = async (guild, { restore = true, userTag = 'owner' } =
   return { ok: failed.length === 0, restored, missing, failed, notes };
 };
 
+// Build privately from the very first Discord request. Keep the intended
+// overwrites separately so a later restore does not reveal the wrong roles.
+async function createTemplateChannel(guild, options) {
+  if (transitions.has(guild.id)) throw new Error('Transition de maintenance en cours.');
+  const state = readMaintenanceState(guild.id);
+  if (!state) return guild.channels.create(options);
+  transitions.add(guild.id);
+  try {
+    const intended = { permissionOverwrites: { cache: options.permissionOverwrites || [] } };
+    const hidden = buildHiddenOverwrites(intended, guild);
+    const channel = await guild.channels.create({ ...options, permissionOverwrites: hidden });
+    state.channels.push(snapshotOf({ ...intended, id: channel.id, name: channel.name }, guild));
+    await writeMaintenanceState(guild.id, state);
+    return channel;
+  } finally {
+    transitions.delete(guild.id);
+  }
+}
+
 module.exports = {
+  createTemplateChannel,
   DEFAULT_MESSAGE,
   MAINTENANCE_CHANNEL_NAME,
   buildHiddenOverwrites,

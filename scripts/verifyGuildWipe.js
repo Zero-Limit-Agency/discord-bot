@@ -222,6 +222,37 @@ const main = async () => {
     assert(!screen.enabled && guild.channels.cache.get('gen').sets.length === count && !readMaintenanceState('888'), 'selective exit');
   });
 
+  await check('private backup failure leaves the guild untouched and protects legacy state', async () => {
+    const guild = makeMaintenanceGuild();
+    const config = require('../src/config');
+    const before = config.botOwnerIds;
+    config.botOwnerIds = ['100001'];
+    try {
+      guild.client = { users: { fetch: async () => ({ send: async () => { throw new Error('DM fermé'); } }) } };
+      let rejected = false;
+      try { await enableMaintenance(guild); } catch (error) { rejected = error.message === 'DM fermé'; }
+      assert(rejected && !readMaintenanceState(guild.id) && !guild.channels.cache.get('gen').sets.length, 'backup bypass');
+      require('../src/services/store').put(guild.id, 'maintenance', { guildId: guild.id, channels: [] });
+      rejected = false;
+      try { await disableMaintenance(guild); } catch (error) { rejected = error.message === 'DM fermé'; }
+      assert(rejected && readMaintenanceState(guild.id), 'legacy state discarded');
+      let sent = false;
+      guild.client.users.fetch = async () => ({ send: async payload => { sent = Boolean(payload.files[0].attachment); } });
+      await disableMaintenance(guild);
+      assert(sent && !readMaintenanceState(guild.id), 'legacy backup missing');
+    } finally { config.botOwnerIds = before; }
+  });
+
+  await check('permissions edited during maintenance stop restoration before the first write', async () => {
+    const guild = makeMaintenanceGuild();
+    await enableMaintenance(guild);
+    guild.channels.cache.get('gen').permissionOverwrites.cache.clear();
+    const result = await disableMaintenance(guild);
+    assert(!result.ok && !result.restored && readMaintenanceState(guild.id), 'drift overwrote permissions');
+    assert(guild.channels.cache.get('cat').sets.length === 1, 'partial opening');
+    await disableMaintenance(guild, { restore: false });
+  });
+
   await check('maintenance on hides channels for members, keeps high roles, community channels and the bot', async () => {
     const guild = makeMaintenanceGuild();
     const result = await enableMaintenance(guild, { message: 'Rebuild en cours' });
@@ -307,6 +338,19 @@ const main = async () => {
     assert(hidden.hidden === 1 && built.sets[0].some((item) => item.id === '888'), 'new channel not hidden');
     await disableMaintenance(guild);
     assert(built.sets[1].length === 1 && built.sets[1][0].id === 'r1', 'new channel not restored');
+  });
+
+  await check('template channels start hidden with their target permissions saved', async () => {
+    const guild = makeMaintenanceGuild();
+    await enableMaintenance(guild);
+    let request;
+    guild.channels.create = async options => { request = options; return { id: 'new2', name: options.name }; };
+    await require('../src/services/maintenanceService').createTemplateChannel(guild, {
+      name: 'test', permissionOverwrites: [{ id: 'r1', type: OverwriteType.Role, allow: { bitfield: P.ViewChannel }, deny: { bitfield: 0n } }],
+    });
+    assert(request.permissionOverwrites.some(item => item.id === guild.roles.everyone.id && item.deny === P.ViewChannel), 'public at creation');
+    assert(readMaintenanceState(guild.id).channels.find(item => item.id === 'new2').overwrites[0].id === 'r1', 'lost target');
+    await disableMaintenance(guild);
   });
 
   const failed = results.filter((result) => !result.ok);

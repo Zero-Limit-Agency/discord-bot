@@ -8,7 +8,6 @@ const {
 const { executeGuildReset, planGuildReset } = require('./guildResetService');
 const { saveGuildSetup } = require('./guildSetupStore');
 const { seedGuildProfileFromTemplate } = require('./guildProfileStore');
-const { deleteGuildTemplate } = require('./guildTemplateStore');
 const { listTemplateFeatures } = require('./serverFeatures');
 const { publishFeaturePanels } = require('./featurePanels');
 const { refreshGuildCounters } = require('./counterService');
@@ -181,7 +180,7 @@ const runServerSetup = async ({
   userId = null,
   onProgress = null,
 }) => {
-  if (require('./guildSetupStore').readGuildSetup(guild.id)) throw new Error('Ce serveur est déjà configuré.');
+  if (require('./guildSetupStore').readGuildSetup(guild.id) || require('./guildTemplateStore').readGuildTemplate(guild.id)) throw new Error('Ce serveur est déjà configuré.');
   const totalSteps = prepared.summary.totalSteps;
   let resetResult = null;
 
@@ -222,6 +221,10 @@ const runServerSetup = async ({
   let setupSave = null;
 
   if (['success', 'partial'].includes(run.finalStatus) && guild?.id) {
+    await require('./store').refresh();
+    if (require('./guildSetupStore').readGuildSetup(guild.id) || require('./guildTemplateStore').readGuildTemplate(guild.id)) {
+      throw new Error('Configuration créée pendant la construction. Enregistrement annulé. Vérifie les ressources créées.');
+    }
     setupSave = saveGuildSetup({
       guildId: guild.id,
       templateSlug: prepared.planResult.slug,
@@ -234,12 +237,11 @@ const runServerSetup = async ({
   }
 
   if (setupSave?.ok) {
-    // A full build starts from the template file again.
-    deleteGuildTemplate(guild.id);
+    await require('./store').flush();
     // The server's own look (color, footer, welcome) comes from the template
     // and its theme; a theme chosen now replaces the previous color.
     seedGuildProfileFromTemplate(guild.id, prepared.planResult.template, userId, {
-      overwriteColor: Boolean(prepared.theme),
+      overwriteColor: false,
     });
   }
 

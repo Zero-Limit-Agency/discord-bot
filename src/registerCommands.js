@@ -33,6 +33,7 @@ const validateRequiredConfig = () => {
 const names = (commands) => (commands || []).map((command) => `/${command.name}`).join(' ') || '-';
 
 const registerCommands = async () => {
+  if (!isDryRun) await require('./services/store').start();
   const plan = buildRegistrationPlan(loadCommandModules(), { global: isGlobal, guildId: config.guildId });
 
   if (isDryRun) {

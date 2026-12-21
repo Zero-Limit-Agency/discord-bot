@@ -1,24 +1,19 @@
-# Tests en direct sur Discord
+# Vérifications manuelles sur Discord
 
-Checklist à suivre sur ton PC, dans l'ordre. Chaque étape dit quoi faire et ce que tu dois voir.
-Serveur de test : `1583855718283477054`. **Ne jamais utiliser l'ancien serveur `1496726248284749904`.**
+Réserver ces essais à un serveur fictif vide, avec une application de test et un stockage séparé. Les commandes suivantes accèdent à Discord. Ne jamais les exécuter sur un serveur client.
 
-## 0. Préparer
-1. GitHub Desktop : **Fetch origin** puis **Pull origin** sur la branche `claude/kind-mayer-6sz1i1` (ou `main` une fois fusionnée).
-2. `npm install`, puis `npm run verify-safe` : la dernière ligne doit dire que toutes les vérifications passent.
-3. `.env` : `DISCORD_TOKEN`, `CLIENT_ID`, `GUILD_ID`, `BOT_OWNER_IDS` remplis, `DISCORD_TEMPLATE_EXECUTION_ENABLED=true`.
-4. Sur le serveur de test : bot **Administrateur**, son rôle **tout en haut** de la liste.
-5. Active le **mode Communauté** sur le serveur de test (Paramètres du serveur → Activer la communauté). Sans lui, l'Onboarding est ignoré et les forums deviennent des salons textuels.
+## Préparation
 
-## 1. Démarrage
-- `npm run register-commands` → `Slash commands registered scope=guild count=10`.
-- `node src/index.js` → `Commands loaded count=10`, `Bot connected to Discord`, `YouTube watcher started`.
+1. Installer la branche à tester avec `npm ci` et exécuter `npm run verify-safe`.
+2. Régler les variables techniques suivant le README. Utiliser uniquement des identifiants de test. Vérifier la hiérarchie du bot et le mode Communauté.
+3. Vérifier l’aperçu de l’enregistrement puis enregistrer sur le serveur de test. Lancer `node index.js`.
+4. Tester la sauvegarde en message privé, la sortie normale et la sortie sans restauration sur deux cycles distincts. Comparer les permissions et l’accueil avant et après.
 
 ## 2. Construction en structure seule
-1. Vider le serveur de test (ou partir d'un serveur neuf).
-2. Contrôle sans rien créer : `npm run live-setup -- --guild 1583855718283477054 --template communaute-esport --check`.
+1. Partir d’un serveur neuf.
+2. Contrôle sans rien créer : `npm run live-setup -- --guild <id-fictif> --template communaute-esport --check`.
 3. `/server preview template:communaute-esport` → l'aperçu s'affiche, « structure seule », aucun compteur, ticket ou vocal temporaire annoncé.
-4. `/server setup template:communaute-esport reset:True` → confirmer → la progression va jusqu'au bout, statut **succès**.
+4. `/server setup template:communaute-esport` → confirmer → la progression va jusqu'au bout, statut **succès**.
 5. À vérifier sur le serveur :
    - les catégories et salons sont là, avec le style choisi ;
    - Staff, VIP et Tickets sont **invisibles** pour un membre normal (clic droit sur un salon → Modifier → Permissions) ;
@@ -36,10 +31,10 @@ Avec un **autre compte** (un ami, ou un second compte) invité sur le serveur de
 - l'autocomplétion de `/server preview template:` reste vide.
 
 ## 4. Profil et langue
-1. `/config voir` → le profil du serveur s'affiche.
-2. `/config couleur valeur:rouge` → les embeds suivants passent en rouge.
-3. `/config langue` en anglais → les textes vus par les membres passent en anglais ; les écrans d'administration restent en français.
-4. `/config reinitialiser` pour revenir à l'état de départ.
+1. `/config → Voir les fonctions` → le profil du serveur s'affiche.
+2. `/config → thème rouge` → les embeds suivants passent en rouge.
+3. `/config → langue` en anglais → les textes vus par les membres passent en anglais ; les écrans d'administration restent en français.
+4. `/config → Réinitialiser → confirmer` pour revenir à l'état de départ.
 
 ## 5. Modifier un serveur construit
 1. `/server modifier style:etoiles` → aperçu des changements → confirmer → les noms changent de style.
@@ -58,6 +53,3 @@ Avec un **autre compte** (un ami, ou un second compte) invité sur le serveur de
 2. `npm run register-commands -- --global`.
 3. Sur un autre serveur où le bot est invité, les commandes apparaissent (jusqu'à 1 heure d'attente) ; `/rules-post`, `/how-to-use-post` et `/links-post` restent uniquement sur ton serveur maison (`GUILD_ID`).
 4. Les commandes ne sont pas proposées en message privé avec le bot.
-
-## Si quelque chose ne va pas
-Note l'étape, copie les lignes `[ERROR]` ou `[WARN]` du terminal (jamais le `.env`), et envoie-les à Claude.

@@ -1,4 +1,4 @@
-const fs = require('node:fs');
+const files = require('./store/files');
 const path = require('node:path');
 
 const config = require('../config');
@@ -58,33 +58,15 @@ const cleanNumberMap = (value) => {
 };
 
 const createBuildJobStore = ({ jobsDirectoryPath = defaultJobsDirectoryPath } = {}) => {
-  const ensureDirectory = () => {
-    fs.mkdirSync(jobsDirectoryPath, { recursive: true });
-  };
-
-  const getJobPath = (runId) => path.join(jobsDirectoryPath, `${safeRunId(runId)}.json`);
-
-  const readJob = (runId) => {
-    const filePath = getJobPath(runId);
-
-    if (!fs.existsSync(filePath)) {
-      return null;
-    }
-
-    try {
-      return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    } catch (error) {
-      return null;
-    }
-  };
-
-  const writeJob = (job) => {
-    ensureDirectory();
-    const filePath = getJobPath(job.runId);
-    const temporaryPath = `${filePath}.tmp`;
-    fs.writeFileSync(temporaryPath, `${JSON.stringify(job, null, 2)}\n`, 'utf8');
-    fs.renameSync(temporaryPath, filePath);
-    return filePath;
+  // Build progress belongs to this process. A second host must never
+  // reconcile a running job on the first host as interrupted.
+  const local = files(jobsDirectoryPath);
+  const jobName = runId => safeRunId(runId) + '.json';
+  const getJobPath = id => path.join(jobsDirectoryPath, jobName(id));
+  const readJob = runId => local.read(jobName(runId), null);
+  const writeJob = job => {
+    local.write(jobName(job.runId), job);
+    return path.join(jobsDirectoryPath, jobName(job.runId));
   };
 
   const normalizeJob = (job) => {
@@ -204,15 +186,14 @@ const createBuildJobStore = ({ jobsDirectoryPath = defaultJobsDirectoryPath } = 
   };
 
   const reconcileInterruptedJobs = () => {
-    ensureDirectory();
     const reconciled = [];
 
-    for (const entry of fs.readdirSync(jobsDirectoryPath, { withFileTypes: true })) {
-      if (!entry.isFile() || !entry.name.endsWith('.json')) {
+    for (const name of local.list('.')) {
+      if (!name.endsWith('.json')) {
         continue;
       }
 
-      const runId = entry.name.slice(0, -5);
+      const runId = name.slice(0, -5);
       const job = readJob(runId);
 
       if (!job || !['queued', 'running'].includes(job.status)) {

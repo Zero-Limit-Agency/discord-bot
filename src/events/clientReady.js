@@ -19,7 +19,7 @@ module.exports = {
     });
 
     if (!require('../config').botOwnerIds.length) {
-      logger.warn('BOT_OWNER_IDS is empty: any server admin can use the bot commands. Add your Discord user ID to reserve them.');
+      logger.warn('BOT_OWNER_IDS is empty. Slash commands and autocomplete are disabled.');
     }
 
     try {

@@ -117,7 +117,7 @@ const handleLogs = async (interaction) => {
 const handleWelcome = async (interaction) => {
   const channel = interaction.options.getChannel('salon', true);
   const record = setBindings(interaction.guild, tagOf(interaction), { welcomeChannelId: channel.id });
-  return record ? `✅ Message de bienvenue posté dans ${channel}. Son texte se règle avec \`/config bienvenue\`.` : failed;
+  return record ? `✅ Message de bienvenue posté dans ${channel}. Son texte se règle avec \`/config → Bienvenue\`.` : failed;
 };
 
 const handleCounter = async (interaction) => {

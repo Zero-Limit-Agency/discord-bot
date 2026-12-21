@@ -12,8 +12,8 @@ const { buildPlanningPayload, formatWeek, planningWeek } = require('../services/
 /*
  * /planning image: posts the week's planning with the uploaded picture or
  * file, the week's dates, the planning role and the server's color. The
- * channel, role, title and look come from /fonctions planning; reactions come
- * from /fonctions reactions on that channel.
+ * channel, role, title and look come from /planning-config; reactions come
+ * from /reactions on that channel.
  */
 
 const ephemeral = { flags: MessageFlags.Ephemeral };
@@ -48,8 +48,8 @@ module.exports = {
     .addStringOption((o) => o.setName('debut').setDescription('Premier jour de la semaine, ex : 02.11 (par défaut : cette semaine, ou la prochaine le week-end).').setRequired(false).setMaxLength(10))
     .addBooleanOption((o) => o.setName('mise_a_jour').setDescription('Annoncer une mise à jour du planning déjà publié.').setRequired(false))
     .addStringOption((o) => o.setName('message').setDescription('Remplacer le texte sous le titre.').setRequired(false).setMaxLength(1500))
-    .addChannelOption((o) => o.setName('salon').setDescription('Salon où publier (par défaut : celui de /fonctions planning, sinon ici).').setRequired(false).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
-    .addRoleOption((o) => o.setName('role').setDescription('Rôle à mentionner (par défaut : celui de /fonctions planning).').setRequired(false)),
+    .addChannelOption((o) => o.setName('salon').setDescription('Salon où publier (par défaut : celui de /planning-config, sinon ici).').setRequired(false).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+    .addRoleOption((o) => o.setName('role').setDescription('Rôle à mentionner (par défaut : celui de /planning-config).').setRequired(false)),
   async execute(interaction) {
     if (!interaction.inGuild()) {
       await interaction.reply({ content: 'Cette commande s\'utilise dans un serveur.', ...ephemeral });
