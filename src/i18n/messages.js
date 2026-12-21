@@ -10,6 +10,7 @@
 
 module.exports = {
   fr: {
+    'planning.publish': 'Publier le planning',
     'welcome.title': 'Bienvenue sur {server} !',
     'welcome.message': 'Salut {member}, ravi de te voir ici ! Tu es notre **{count}ᵉ** membre.',
     'welcome.messageNoCount': 'Salut {member}, ravi de te voir ici !',
@@ -78,6 +79,7 @@ module.exports = {
     'youtube.newShort': '📱 **{channel}** a publié un nouveau Short !',
   },
   en: {
+    'planning.publish': 'Publish schedule',
     'welcome.title': 'Welcome to {server}!',
     'welcome.message': 'Hey {member}, great to have you here! You are our **{count}th** member.',
     'welcome.messageNoCount': 'Hey {member}, great to have you here!',
@@ -146,6 +148,7 @@ module.exports = {
     'youtube.newShort': '📱 **{channel}** just posted a new Short!',
   },
   it: {
+    'planning.publish': 'Pubblica il calendario',
     'welcome.title': 'Benvenuto su {server}!',
     'welcome.message': 'Ciao {member}, felici di averti qui! Sei il nostro **{count}°** membro.',
     'welcome.messageNoCount': 'Ciao {member}, felici di averti qui!',
@@ -214,6 +217,7 @@ module.exports = {
     'youtube.newShort': '📱 **{channel}** ha pubblicato un nuovo Short!',
   },
   es: {
+    'planning.publish': 'Publicar calendario',
     'welcome.title': '¡Bienvenido a {server}!',
     'welcome.message': '¡Hola {member}, qué bien tenerte aquí! Eres nuestro miembro **n.º {count}**.',
     'welcome.messageNoCount': '¡Hola {member}, qué bien tenerte aquí!',
@@ -282,6 +286,7 @@ module.exports = {
     'youtube.newShort': '📱 ¡**{channel}** ha publicado un nuevo Short!',
   },
   sv: {
+    'planning.publish': 'Publicera schema',
     'welcome.title': 'Välkommen till {server}!',
     'welcome.message': 'Hej {member}, kul att du är här! Du är vår **{count}:e** medlem.',
     'welcome.messageNoCount': 'Hej {member}, kul att du är här!',
@@ -350,6 +355,7 @@ module.exports = {
     'youtube.newShort': '📱 **{channel}** har lagt upp en ny Short!',
   },
   pl: {
+    'planning.publish': 'Opublikuj harmonogram',
     'welcome.title': 'Witaj na {server}!',
     'welcome.message': 'Cześć {member}, miło cię tu widzieć! Jesteś naszym **{count}.** członkiem.',
     'welcome.messageNoCount': 'Cześć {member}, miło cię tu widzieć!',
@@ -418,6 +424,7 @@ module.exports = {
     'youtube.newShort': '📱 **{channel}** opublikował nowego Shorta!',
   },
   de: {
+    'planning.publish': 'Zeitplan veröffentlichen',
     'welcome.title': 'Willkommen auf {server}!',
     'welcome.message': 'Hey {member}, schön, dass du da bist! Du bist unser **{count}.** Mitglied.',
     'welcome.messageNoCount': 'Hey {member}, schön, dass du da bist!',
@@ -486,6 +493,7 @@ module.exports = {
     'youtube.newShort': '📱 **{channel}** hat einen neuen Short veröffentlicht!',
   },
   nl: {
+    'planning.publish': 'Planning publiceren',
     'welcome.title': 'Welkom op {server}!',
     'welcome.message': 'Hoi {member}, leuk dat je er bent! Je bent ons **{count}e** lid.',
     'welcome.messageNoCount': 'Hoi {member}, leuk dat je er bent!',
@@ -554,6 +562,7 @@ module.exports = {
     'youtube.newShort': '📱 **{channel}** heeft een nieuwe Short geplaatst!',
   },
   ru: {
+    'planning.publish': 'Опубликовать расписание',
     'welcome.title': 'Добро пожаловать на {server}!',
     'welcome.message': 'Привет, {member}, рады видеть тебя здесь! Ты наш **{count}-й** участник.',
     'welcome.messageNoCount': 'Привет, {member}, рады видеть тебя здесь!',

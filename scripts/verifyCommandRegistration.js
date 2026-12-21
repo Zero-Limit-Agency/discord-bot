@@ -38,6 +38,23 @@ const main = async () => {
   const modules = loadCommandModules();
   const homeOnlyNames = modules.filter((command) => command.homeOnly).map((command) => command.data.name).sort();
 
+  await check('direct commands, forms and private owner actions', async () => {
+    const commands = Object.fromEntries(modules.map(m => [m.data.name, m.data.toJSON()]));
+    for (const key of ['vocal','reglement','compteur','bienvenue','publier','reactions','logs','tickets']) {
+      assert(commands[key].options.some(o => o.name === 'actif'), key);
+    }
+    assert(commands.maintenance && !commands.server.options.some(o => o.name === 'maintenance'), 'maintenance duplicated');
+    assert(!commands.fonctions && !commands.config.options.length && !commands.announce.options.length, 'legacy options');
+    const panel = require('../src/components/controlPanel');
+    for (const key of ['look','profil','bienvenue','site','annonce','depot']) {
+      const fields = panel.modal(key).toJSON().components;
+      assert(fields.length && fields.length <= 5, 'modal invalid');
+    }
+    const replies = [];
+    await panel.handle({ user: { id: 'guest' }, guildId: '100001', customId: 'zl:confirm', reply: data => replies.push(data) });
+    assert(replies[0].content.includes('refusé'), 'unauthorized reset');
+  });
+
   await check('guild mode registers every command on the home server', async () => {
     const plan = buildRegistrationPlan(modules, { global: false, guildId: '1' });
     assert(plan.global === null, 'guild mode must not touch global commands');

@@ -13,9 +13,9 @@ const { ApplicationIntegrationType, InteractionContextType } = require('discord.
  * Every command is limited to servers: none of them works in DMs.
  */
 
-const loadCommandModules = (commandsPath = path.join(__dirname, '..', 'commands')) => fs.readdirSync(commandsPath)
+const loadCommandModules = (commandsPath = path.join(__dirname, '..', 'commands')) => require('./directCommands').expand(fs.readdirSync(commandsPath)
   .filter((file) => file.endsWith('.js'))
-  .map((file) => require(path.join(commandsPath, file)));
+  .map((file) => require(path.join(commandsPath, file))));
 
 const toGuildOnlyJson = (command) => {
   // `contexts` replaces the deprecated `dm_permission`; sending both is ambiguous.

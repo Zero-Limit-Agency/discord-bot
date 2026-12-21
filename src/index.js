@@ -13,12 +13,11 @@ const validateStartupConfig = () => {
 
 const loadCommands = (client) => {
   const commandsPath = path.join(__dirname, 'commands');
-  const commandFiles = fs.readdirSync(commandsPath).filter((file) => file.endsWith('.js'));
+  const commands = require('./services/commandRegistry').loadCommandModules(commandsPath);
 
   client.commands = new Collection();
 
-  for (const file of commandFiles) {
-    const command = require(path.join(commandsPath, file));
+  for (const command of commands) {
     client.commands.set(command.data.name, command);
   }
 

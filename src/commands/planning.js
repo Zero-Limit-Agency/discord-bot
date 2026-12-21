@@ -78,7 +78,7 @@ module.exports = {
       return;
     }
 
-    if (!canPostIn(channel, interaction.member)) {
+    if (!interaction.options.getBoolean('staffPanel') && !require('../utils/permissions').isBotOwner(interaction.user.id) && !canPostIn(channel, interaction.member)) {
       await interaction.reply({ content: `Tu ne peux pas écrire dans <#${channel.id}>.`, ...ephemeral });
       return;
     }
