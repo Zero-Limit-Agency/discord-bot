@@ -745,6 +745,20 @@ const main = async () => {
     const broken = message(annonces.id, { react: async (emoji) => { if (emoji === '👍') throw new Error('Unknown Emoji'); reacted.push(emoji); } });
     assert(await addAutoReactions(broken) === 3, 'one failed reaction stopped the others');
 
+    // Automatic publishing: announcement channels only, then every new message is crossposted.
+    const { autoPublish } = require('../src/services/autoReactionService');
+    const news = { id: '800000000000000004', type: 5, toString: () => '<#news>' };
+    assert((await run('fonctions', 'publier', { salon: planning })).content.includes('pas un salon d\'annonces'), 'text channel published');
+    assert((await run('fonctions', 'publier', { salon: news })).content.startsWith('✅'), 'publier');
+    const crossposted = [];
+    const newsMessage = (extra = {}) => ({ guild, id: '9', channelId: news.id, crosspostable: true, crosspost: async () => crossposted.push('9'), ...extra });
+    assert(await autoPublish(newsMessage()) === true && crossposted.length === 1, 'not published');
+    assert(await autoPublish(newsMessage({ channelId: annonces.id })) === false, 'published outside the chosen channels');
+    assert(await autoPublish(newsMessage({ crosspostable: false })) === false && crossposted.length === 1, 'published without the right');
+    assert(await autoPublish(newsMessage({ crosspost: async () => { throw new Error('rate limited'); } })) === false, 'failure not caught');
+    await run('fonctions', 'publier', { salon: news, actif: false });
+    assert(!readGuildSetup(guild.id).bindings.autoPublish.length && await autoPublish(newsMessage()) === false, 'publishing not stopped');
+
     // /planning: title with the week, a blank line, the role pinged, the text, the upload below.
     const image = { url: 'https://cdn.discordapp.com/x/Planning Hebdo.png', name: 'Planning Hebdo.png', contentType: 'image/png' };
     assert((await run('planning', null, { image, debut: 'lundi' })).content.includes('non comprise'), 'bad date posted');

@@ -14,6 +14,7 @@ const {
   parseMessageId,
   parseRoleIds,
   removeChannelFeatures,
+  setAutoPublish,
   setAutoReactions,
   setBindings,
   setCounter,
@@ -182,6 +183,21 @@ const handleReactions = async (interaction) => {
   ].filter(Boolean).join('\n');
 };
 
+const handlePublish = async (interaction) => {
+  const channel = interaction.options.getChannel('salon', true);
+  const enabled = interaction.options.getBoolean('actif') !== false;
+
+  if (enabled && channel.type !== ChannelType.GuildAnnouncement) {
+    return `${channel} n'est pas un salon d'annonces. Change son type dans ses paramètres (Salon d'annonces), puis recommence.`;
+  }
+
+  const record = setAutoPublish(interaction.guild, tagOf(interaction), channel.id, enabled);
+  if (!record) return failed;
+  return enabled
+    ? `✅ Chaque nouveau message de ${channel} est publié automatiquement vers les serveurs qui suivent ce salon (10 par heure au plus, limite de Discord).`
+    : `✅ Les messages de ${channel} ne sont plus publiés automatiquement.`;
+};
+
 const handlePlanning = async (interaction) => {
   const channel = interaction.options.getChannel('salon', true);
   const role = interaction.options.getRole('role');
@@ -227,6 +243,7 @@ const buildSummary = (guild) => {
       { name: 'Compteurs', value: (f.counters || []).map((c) => `${mention(c.channelId)} \`${c.format}\``).join('\n') || '—' },
       { name: 'Vocaux temporaires', value: voice.join('\n') || '—' },
       { name: 'Réactions automatiques', value: (b.autoReactions || []).map((r) => `${mention(r.channelId)} ${r.emojis.join(' ')}`).join('\n') || '—' },
+      { name: 'Publication automatique', value: (b.autoPublish || []).map(mention).join(' ') || '—' },
       { name: 'Planning', value: b.planning ? `${mention(b.planning.channelId)}${b.planning.roleId ? ` · <@&${b.planning.roleId}>` : ''} · ${b.planning.style}` : '—' },
     );
 };
@@ -240,6 +257,7 @@ const HANDLERS = {
   compteur: handleCounter,
   vocal: handleVoice,
   reactions: handleReactions,
+  publier: handlePublish,
   planning: handlePlanning,
   retirer: handleRemove,
 };
@@ -301,6 +319,11 @@ module.exports = {
       .setDescription('Ajouter des réactions à chaque nouveau message d\'un salon (annonces, planning...).')
       .addChannelOption((o) => o.setName('salon').setDescription('Le salon concerné.').setRequired(true).addChannelTypes(...TEXT_TYPES))
       .addStringOption((o) => o.setName('emojis').setDescription('Les réactions, dans l\'ordre. Ex : ❤️ 👍 ✅ :NOWLogo:').setRequired(true).setMaxLength(300)))
+    .addSubcommand((sub) => sub
+      .setName('publier')
+      .setDescription('Publier automatiquement chaque nouveau message d\'un salon d\'annonces vers ses abonnés.')
+      .addChannelOption((o) => o.setName('salon').setDescription('Le salon d\'annonces.').setRequired(true).addChannelTypes(ChannelType.GuildAnnouncement))
+      .addBooleanOption((o) => o.setName('actif').setDescription('Oui par défaut ; non pour arrêter.').setRequired(false)))
     .addSubcommand((sub) => sub
       .setName('planning')
       .setDescription('Où /planning publie, quel rôle il mentionne et son titre.')

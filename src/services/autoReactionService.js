@@ -76,9 +76,36 @@ const addAutoReactions = async (message) => {
   return added;
 };
 
+/**
+ * Automatic publishing: a new message in an announcement channel chosen with
+ * /fonctions publier is published to the servers that follow the channel,
+ * as if someone clicked "Publish". Discord allows 10 per hour per channel.
+ */
+const autoPublish = async (message) => {
+  if (!message?.guild || message.system) return false;
+
+  const channels = getGuildBinding(message.guild.id, 'autoPublish') || [];
+  if (!channels.includes(message.channelId)) return false;
+
+  if (!message.crosspostable) {
+    logger.warn('Message could not be published automatically', { guildId: message.guild.id, channelId: message.channelId, messageId: message.id });
+    return false;
+  }
+
+  try {
+    await message.crosspost();
+    logger.info('Message published automatically', { guildId: message.guild.id, channelId: message.channelId, messageId: message.id });
+    return true;
+  } catch (error) {
+    logger.warn('Message could not be published automatically', { guildId: message.guild.id, channelId: message.channelId, error: error.message });
+    return false;
+  }
+};
+
 module.exports = {
   MAX_EMOJIS,
   addAutoReactions,
+  autoPublish,
   parseEmojis,
   reactionsFor,
 };

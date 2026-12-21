@@ -98,6 +98,13 @@ const setAutoReactions = (guild, userTag, channelId, emojis) => changeSetup(guil
   return setup;
 });
 
+/** Announcement channels whose new messages are published to followers. */
+const setAutoPublish = (guild, userTag, channelId, enabled) => changeSetup(guild, userTag, (setup) => {
+  const others = (setup.bindings.autoPublish || []).filter((id) => id !== channelId);
+  setup.bindings.autoPublish = enabled ? [...others, channelId] : others;
+  return setup;
+});
+
 /** Where /planning posts, which role it pings, its title and its look. */
 const setPlanning = (guild, userTag, { channelId, roleId, title, updateTitle, style }) => changeSetup(guild, userTag, (setup) => {
   setup.bindings.planning = {
@@ -124,6 +131,10 @@ const removeChannelFeatures = (guild, userTag, channelId) => {
     setup.bindings.autoReactions = reactions.filter((entry) => entry.channelId !== channelId);
     removed += reactions.length - setup.bindings.autoReactions.length;
 
+    const published = setup.bindings.autoPublish || [];
+    setup.bindings.autoPublish = published.filter((id) => id !== channelId);
+    removed += published.length - setup.bindings.autoPublish.length;
+
     if (setup.bindings.planning?.channelId === channelId) {
       delete setup.bindings.planning;
       removed += 1;
@@ -148,6 +159,7 @@ module.exports = {
   parseMessageId,
   parseRoleIds,
   removeChannelFeatures,
+  setAutoPublish,
   setAutoReactions,
   setBindings,
   setPlanning,

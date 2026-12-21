@@ -52,7 +52,7 @@ Environment variables always take priority over what the server builder saved.
 | `/server setup template: [style] [couleur] [reset] [rollback]` | Staff with Manage Server | Build the server (roles, categories, channels, permissions, messages, server settings) after a confirmation button. |
 | `/server modifier [demande] [template] [style] [couleur] [supprimer]` | Staff with Manage Server | Change a server the bot built: preview of what will be created, changed and removed, then a confirmation button. |
 | `/server status` | Staff | Show what was built on this server and which bot features are bound to it. |
-| `/fonctions voir / reglement / staff / tickets / logs / bienvenue / compteur / vocal / reactions / planning / retirer` | Manage Server | Turn the bot's features on in an existing server, without rebuilding it. See "Server not built by the bot". |
+| `/fonctions voir / reglement / staff / tickets / logs / bienvenue / compteur / vocal / reactions / publier / planning / retirer` | Manage Server | Turn the bot's features on in an existing server, without rebuilding it. See "Server not built by the bot". |
 | `/planning image: [debut] [mise_a_jour] [message] [salon] [role]` | Members who can write in the planning channel | Post the week's planning with an uploaded picture or file: week dates in the title, planning role pinged, server color. |
 | `/config voir / couleur / nom / pied / logo / profil / bienvenue / site / langue / reinitialiser` | Manage Server | This server's own name, color, footer, logo, welcome message, watched site and language. Panels already posted are updated. `profil` changes the bot's own name, avatar and banner on this server. |
 | `/build prompt: [file]` | Staff | Generate a draft template with AI from a request ("fais un Discord pour…"). Drafts appear in `/server templates`. |
@@ -112,7 +112,8 @@ AI drafts from `/build` are saved in `templates/drafts/`. After the AI answers, 
 - `compteur salon: [type] [format]`: a voice channel renamed with a live count (`{count}`), at most every few minutes (Discord limit).
 - `vocal salon: [mode] [nom] [places]`: joining the channel creates a temporary voice room in the same category, numbered (`{n}`) or named after the member (`{user}`).
 - `reactions salon: emojis:`: every new message in the channel (announcements, planning...), the bot's own included, gets these reactions in order. Server emojis can be typed as `:Name:`.
-- `planning salon: [role] [titre] [style]`: where `/planning` posts, the role it pings, its title (`{semaine}` = the dates, e.g. `21.12 / 27.12`) and its look (embed with the picture inside, or a plain message with the file below). Without a `debut:` date, `/planning` takes this week, or next week from Saturday on.
+- `publier salon: [actif]`: every new message in this announcement channel, the bot's own included, is published to the servers following it, as if someone clicked "Publish" (Discord allows 10 per hour per channel). `actif:False` stops it.
+- `planning salon: [role] [titre] [titre_maj] [style]`: where `/planning` posts, the role it pings, its title (`{semaine}` = the dates, e.g. `21.12 / 27.12`) and its look (embed with the picture inside, or a plain message with the file below). Without a `debut:` date, `/planning` takes this week, or next week from Saturday on.
 - `retirer salon:` removes the features of a channel; `voir` lists what is on.
 
 ### One bot, many servers
