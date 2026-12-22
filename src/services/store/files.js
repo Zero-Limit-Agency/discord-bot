@@ -22,10 +22,10 @@ function files(root) {
     return fs.existsSync(folder) ? fs.readdirSync(folder, { withFileTypes: true })
       .filter(entry => entry.isFile()).map(entry => entry.name) : [];
   }
-  function banner(file) {
-    const name = path.join(root, 'welcome-banners', file);
+  function image(kind, file) {
+    const name = path.join(root, kind, file);
     return fs.existsSync(name) ? name : null;
   }
-  return { read, write, list, banner };
+  return { read, write, list, image };
 }
 module.exports = files;

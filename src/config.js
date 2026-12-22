@@ -137,6 +137,8 @@ const config = {
     .map((userId) => userId.trim())
     .filter((userId) => /^[0-9]{5,25}$/.test(userId)),
   // Servers where /server effacer is always refused (comma-separated IDs).
+  // Private message to the first owner when a feature breaks on a server.
+  ownerAlerts: String(process.env.OWNER_ALERTS || 'true').trim().toLowerCase() !== 'false',
   protectedGuildIds: (process.env.PROTECTED_GUILD_IDS || '')
     .split(',')
     .map((guildId) => guildId.trim())

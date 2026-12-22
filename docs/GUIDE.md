@@ -40,8 +40,8 @@ npm run data:import -- --from "Dossier-PC"
 ```
 
 5. Le mode écriture ajoute les données absentes. Une différence suspend les ajouts pour tout le serveur concerné et renvoie le code 2. Les autres serveurs sans conflit peuvent être importés. Compare manuellement les divergences et garde les deux sources. N’applique la copie PC que pour des ajouts vérifiés. Une interruption peut laisser une partie des ajouts en base. Relance la simulation avant toute reprise.
-6. Après contrôle, configure les deux mêmes variables sur WispByte. Garde `BOT_OWNER_IDS`, `PROTECTED_GUILD_IDS`, les secrets et les paramètres techniques. Vérifie le profil maison importé avant de retirer les anciennes valeurs de salons, rôles, site et réseaux. Redémarre une seule instance. Contrôle les journaux, deux serveurs distincts et les bannières. La synchronisation relit la base toutes les 15 secondes environ.
-7. Si la connexion échoue, arrête les écritures et vérifie le projet, les droits et les révisions. Une copie locale ancienne ne contient pas les changements faits en base. Ne retire pas les clés pour forcer un retour aux fichiers sans réconciliation.
+6. Après contrôle, configure les deux mêmes variables sur WispByte. Garde `BOT_OWNER_IDS`, `PROTECTED_GUILD_IDS`, les secrets et les paramètres techniques. Vérifie le profil maison importé avant de retirer les anciennes valeurs de salons, rôles, site et réseaux. Redémarre une seule instance. Contrôle les journaux, deux serveurs distincts et les bannières. Le bot demande toutes les 15 secondes environ ce qui a changé, et ne télécharge que ça.
+7. Si Supabase coupe un moment, le bot continue avec les réglages en mémoire et enregistre les changements à son retour. Ne le redémarre pas pendant la coupure, sinon les changements en attente sont perdus. Si la connexion échoue durablement, arrête les écritures et vérifie le projet, les droits et les révisions. Une copie locale ancienne ne contient pas les changements faits en base. Ne retire pas les clés pour forcer un retour aux fichiers sans réconciliation.
 
 Les brouillons et travaux de génération restent sur leur machine. Pour récupérer un ancien brouillon, identifie son serveur avant de le copier dans `DATA_DIR/drafts/<id>/`. N’écrase jamais un fichier existant.
 
@@ -49,13 +49,25 @@ Les brouillons et travaux de génération restent sur leur machine. Pour récup�
 
 Après déploiement, contrôle `npm run register-commands -- --global --dry-run` puis, une fois la liste approuvée, enlève `--dry-run`. Vérifie les commandes locales si certaines anciennes commandes restent visibles. L’enregistrement remplace la liste dans chaque portée ciblée.
 
-- Ouvre `/config` puis **Voir les fonctions**. Apparence règle le nom, le pied de page, le logo et la couleur. Privilégie une URL HTTPS stable pour le logo, car les liens de pièces jointes Discord peuvent expirer. Identité du bot ajuste son profil sur ce serveur. Réinitialiser demande confirmation et concerne le profil enregistré.
+- Ouvre `/config` puis **Voir les fonctions**. Apparence règle le nom, le pied de page, le logo et la couleur. Envoie le logo comme fichier (2 Mo maximum) : le bot le garde et le joint à ses messages. Les liens de fichiers Discord sont refusés, car ils expirent. Sans la permission Joindre des fichiers, l’icône du serveur est utilisée. Identité du bot ajuste son profil sur ce serveur. Réinitialiser demande confirmation et concerne le profil enregistré.
 - Dans Bienvenue, adapte le texte et l’image. Utilise `/bienvenue` pour choisir le salon. Règle la langue dans le menu. `/announce` ouvre la sélection du salon puis le formulaire.
 - Utilise `/tickets` par panneau. Vérifie les rôles staff et réserve le salon de transcripts au personnel autorisé. `retirer_staff:oui` retire les rôles configurés pour les prochains tickets. Contrôle les anciens tickets séparément.
 - Utilise `/reglement` avec le message, la réaction et un rôle sans pouvoir de modération. Branche `/logs` sur un salon privé. Définis la durée de conservation des journaux, transcripts et copies privées. Aucune purge automatique générale n’est assurée.
 - Configure `/compteur`, `/vocal`, `/reactions` et `/publier` salon par salon. Les réactions précèdent la publication. La limite locale est de dix publications par heure et par salon. Un redémarrage remet ce compteur local à zéro.
 - Dans `/planning-config`, choisis le salon de destination et un salon privé pour le panneau du staff. Contrôle qui voit le panneau. Le calendrier suit Europe/Paris. Le propriétaire peut aussi utiliser `/planning`.
 - Pour débrancher une fonction, choisis `actif:non` et indique le salon ou panneau concerné lorsque la fonction en accepte plusieurs. Vérifie ensuite le résumé et les anciens messages Discord.
+
+## Alertes privées
+
+Le bot envoie un message privé au premier compte de `BOT_OWNER_IDS` quand une fonction casse sur un serveur : tickets, bienvenue, rôle du règlement, vocaux, compteurs, logs, planning, YouTube, stockage. Le message donne le serveur, la fonction et la raison. Le même problème n’est renvoyé qu’après 6 heures. Il faut accepter les messages privés du bot. `OWNER_ALERTS=false` coupe les alertes. Si le bot est complètement arrêté, il ne peut pas prévenir : la page de statut sert à ça.
+
+## Supprimer les données d’un client
+
+`/server oublier` montre ce que le bot garde sur le serveur, puis supprime après confirmation. Avec `serveur:<ID>`, la commande marche aussi pour un serveur que le bot a quitté. Discord ne change pas. Si le bot est encore sur le serveur, ses fonctions s’y arrêtent.
+
+- Le serveur principal, un serveur en maintenance et un serveur avec une création IA en cours sont refusés.
+- Avec Supabase, une ligne vide avec l’identifiant du serveur reste, pour que les autres copies du bot voient la suppression.
+- Restent à supprimer à la main : les transcriptions dans les salons du client, les sauvegardes reçues en message privé, les copies sur ton PC, les anciennes sauvegardes de WispByte et les journaux de l’hébergeur.
 
 ## Construction et modifications
 

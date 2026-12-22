@@ -73,7 +73,7 @@ const fileName = (attachment) => {
  * the server-colored embed; "texte" is a plain message with the file below.
  * The role is pinged in the message text (mentions in embeds never ping).
  */
-const buildPlanningPayload = ({ attachment, week, roleId, update = false, title, updateTitle, text, style = 'texte', branding }) => {
+const buildPlanningPayload = ({ attachment, week, roleId, update = false, title, updateTitle, text, style = 'texte', branding, logo = { url: branding?.logoUrl, files: [] } }) => {
   const heading = (update ? updateTitle || UPDATE_TITLE : title || DEFAULT_TITLE).replace(/\{semaine\}/gi, formatWeek(week)).slice(0, 256);
   const body = (text || (update ? UPDATE_TEXT : DEFAULT_TEXT)).slice(0, 3500);
   const name = fileName(attachment);
@@ -94,13 +94,13 @@ const buildPlanningPayload = ({ attachment, week, roleId, update = false, title,
     .setColor(branding.color)
     .setTitle(heading)
     .setDescription(body)
-    .setFooter({ text: branding.footer, ...(branding.logoUrl ? { iconURL: branding.logoUrl } : {}) });
+    .setFooter({ text: branding.footer, ...(logo.url ? { iconURL: logo.url } : {}) });
 
   if (isImage(attachment)) {
     embed.setImage(`attachment://${name}`);
   }
 
-  return { content: ping || undefined, embeds: [embed], files, allowedMentions };
+  return { content: ping || undefined, embeds: [embed], files: [...files, ...logo.files], allowedMentions };
 };
 
 module.exports = {

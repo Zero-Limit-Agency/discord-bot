@@ -77,8 +77,17 @@ const recolorBotEmbeds = async (guild, setup, mapColor, { messagesPerChannel = 2
       }
 
       let changed = false;
+      // Uploaded images must still point to their file, or Discord shows them twice.
+      const own = new Map([...(message.attachments?.values?.() || [])].map((file) => [String(file.url).split('?')[0], `attachment://${file.name}`]));
+      const relink = (json) => {
+        for (const [part, key] of [['image', 'url'], ['thumbnail', 'url'], ['author', 'icon_url'], ['footer', 'icon_url']]) {
+          const target = own.get(String(json[part]?.[key]).split('?')[0]);
+          if (target) json[part] = { ...json[part], [key]: target };
+        }
+        return json;
+      };
       const embeds = message.embeds.map((embed) => {
-        const json = embed.toJSON();
+        const json = relink(structuredClone(embed.toJSON()));
         const next = Number.isInteger(json.color) ? mapColor(json.color) : null;
 
         if (next === null || next === json.color) {

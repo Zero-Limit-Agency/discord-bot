@@ -1,6 +1,7 @@
 const { EmbedBuilder } = require('discord.js');
 const config = require('../config');
 const { readGuildProfile } = require('./guildProfileStore');
+const { guildImageAttachment } = require('./guildImageStore');
 
 /*
  * The look of every message the bot posts INSIDE a server (panels, tickets,
@@ -20,6 +21,20 @@ const resolveGuildBranding = (guild) => {
     logoUrl: branding.logoUrl || guildIcon || null,
     customized: Boolean(profile),
   };
+};
+
+/**
+ * The logo to show in a message: { url, files }. An uploaded logo is sent
+ * with the message; where the bot may not attach files, the server icon is
+ * used instead.
+ */
+const resolveGuildLogo = (guild, { canAttach = true } = {}) => {
+  const file = canAttach && guild?.id
+    ? guildImageAttachment('logos', guild.id, readGuildProfile(guild.id)?.branding?.logoFile)
+    : null;
+  return file
+    ? { url: `attachment://${file.name}`, files: [file] }
+    : { url: resolveGuildBranding(guild).logoUrl, files: [] };
 };
 
 /**
@@ -45,4 +60,5 @@ module.exports = {
   createGuildEmbed,
   fillTemplateText,
   resolveGuildBranding,
+  resolveGuildLogo,
 };

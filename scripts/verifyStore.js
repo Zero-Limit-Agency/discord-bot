@@ -14,22 +14,7 @@ async function check() {
   assert.equal(parseArgs(args).check, true);
   assert.throws(() => parseArgs([...args, '--apply']), /confirm/);
   assert.equal(parseArgs([...args, '--apply', '--confirm', args[1]]).check, false);
-  const rows = new Map();
-  const objects = new Map();
-  const transport = async (url, { method, body }) => {
-    if (url.includes('/object/')) {
-      if (method === 'GET') return new Response(objects.get(url));
-      objects.set(url, body);
-      return new Response('{}');
-    }
-    if (url.endsWith('read')) return Response.json([...rows.values()]);
-    const { g, k, v, expected } = JSON.parse(body);
-    const id = g + '/' + k;
-    const version = rows.get(id)?.revision ?? 0;
-    if (version !== expected) return new Response('', { status: 409 });
-    rows.set(id, { guild_id: g, domain: k, payload: v, revision: version + 1 });
-    return Response.json(version + 1);
-  };
+  const { rows, objects, transport } = require('./fakeSupabase')();
   const make = () => remote('https://example.supabase.co', 'test', transport);
   const a = '100001', b = '100002';
   for (const id of [a,b]) {
@@ -38,9 +23,10 @@ async function check() {
     storage.put(id, 'maintenance', { guildId: id, channels: [{ id }] });
     storage.saveGrouped('temp-voice', id, { [id]: { room: id } });
     storage.saveGrouped('youtube-subscriptions', id, { [id]: [{ name: id }] });
-    storage.saveBanner(id, id + '.png', Buffer.from(id));
+    storage.saveImage('welcome-banners', id, id + '.png', Buffer.from(id));
+    storage.saveImage('logos', id, id + '.webp', Buffer.from('logo' + id));
   }
-  assert.equal(storage.banner(a, b + '.png'), null);
+  assert.equal(storage.image('welcome-banners', a, b + '.png'), null);
   const drafts = require('../src/services/draftTemplateStore');
   const templates = require('../src/services/discordTemplateService');
   drafts.inGuild(a, () => drafts.saveDraftTemplate({ name: 'Isolated' }));
@@ -57,7 +43,7 @@ async function check() {
   assert.equal(storage.get(a, 'guild-setups').features.ticketPanels.length, 0);
   assert.equal(storage.get(b, 'guild-setups').features.ticketPanels.length, 1);
   assert.deepEqual(storage.get(a, 'guild-setups').bindings.staffRoleIds, [a]);
-  assert.equal(items.length, 12);
+  assert.equal(items.length, 14);
   const bot = make(), pc = make();
   await transfer(items, bot);
   assert.equal(rows.size, 0);
@@ -70,7 +56,8 @@ async function check() {
   const plan = await transfer([...items, { id: a, domain: 'guild-templates', value: {} }]
     .map(item => item.id === a && item.domain === 'maintenance' ? { ...item, value: { channels: [] } } : item), pc, true);
   assert.equal(plan.at(-1).action, 'suspendu');
-  assert.equal(rows.size, 12);
+  assert.equal(rows.size, 14);
+  assert.equal(objects.size, 4);
   assert.equal(pc.get(a, 'maintenance').channels[0].id, a);
   pc.put(a, 'guild-profiles', { name: 'new' });
   await pc.flush();

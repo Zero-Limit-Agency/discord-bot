@@ -1,9 +1,9 @@
 const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
 const config = require('../config');
 const { readGuildProfile } = require('../services/guildProfileStore');
-const { fillTemplateText, resolveGuildBranding } = require('../services/guildBranding');
+const { fillTemplateText, resolveGuildBranding, resolveGuildLogo } = require('../services/guildBranding');
 const { resolveGuildLanguage, t } = require('../i18n');
-const { welcomeBannerAttachment } = require('../services/welcomeBannerStore');
+const { guildImageAttachment } = require('../services/guildImageStore');
 
 /*
  * Welcome embed sent when a member joins. Its content belongs to the server:
@@ -54,7 +54,7 @@ const visibleChannelId = (member, channelId) => {
   return permissions && !permissions.has(PermissionFlagsBits.ViewChannel) ? null : id;
 };
 
-const createServerWelcomeEmbed = (member, setup, profile) => {
+const createServerWelcomeEmbed = (member, setup, profile, logoUrl) => {
   const guild = member.guild;
   const branding = resolveGuildBranding(guild);
   const welcome = profile?.welcome || {};
@@ -94,7 +94,7 @@ const createServerWelcomeEmbed = (member, setup, profile) => {
     embed.addFields(fields);
   }
 
-  const thumbnailUrl = branding.logoUrl || member.client.user?.displayAvatarURL({ extension: 'png', size: 256 });
+  const thumbnailUrl = logoUrl || member.client.user?.displayAvatarURL({ extension: 'png', size: 256 });
 
   if (thumbnailUrl) {
     embed.setThumbnail(thumbnailUrl);
@@ -112,7 +112,7 @@ const createServerWelcomeEmbed = (member, setup, profile) => {
  * top, the title, the message if any, the member's avatar and the banner.
  * No links, no member count: the member is already mentioned above the embed.
  */
-const createCardWelcomeEmbed = (member, profile, bannerName) => {
+const createCardWelcomeEmbed = (member, profile, bannerName, logoUrl) => {
   const branding = resolveGuildBranding(member.guild);
   const welcome = profile?.welcome || {};
   const language = resolveGuildLanguage(member.guild);
@@ -124,7 +124,7 @@ const createCardWelcomeEmbed = (member, profile, bannerName) => {
   };
   const embed = new EmbedBuilder()
     .setColor(branding.color)
-    .setAuthor({ name: branding.name.slice(0, 256), ...(branding.logoUrl ? { iconURL: branding.logoUrl } : {}) })
+    .setAuthor({ name: branding.name.slice(0, 256), ...(logoUrl ? { iconURL: logoUrl } : {}) })
     .setTitle(fillTemplateText(welcome.title || t(language, 'welcome.title'), values).slice(0, 256))
     .setThumbnail(member.user.displayAvatarURL({ extension: 'png', size: 256 }));
 
@@ -134,27 +134,29 @@ const createCardWelcomeEmbed = (member, profile, bannerName) => {
   return embed;
 };
 
-const createWelcomeEmbed = (member, setup = null) => {
+const createWelcomeEmbed = (member, setup = null, logoUrl = resolveGuildBranding(member.guild).logoUrl) => {
   const profile = readGuildProfile(member.guild?.id);
   const isUntouchedHomeServer = !setup && !profile && config.guildId && member.guild?.id === config.guildId;
 
   return isUntouchedHomeServer
     ? createZeroLimitWelcomeEmbed(member)
-    : createServerWelcomeEmbed(member, setup, profile);
+    : createServerWelcomeEmbed(member, setup, profile, logoUrl);
 };
 
-/** Everything to send: the embed and, for an uploaded banner, its file. */
-const createWelcomeMessage = (member, setup = null) => {
+/** Everything to send: the embed and the uploaded images it shows. */
+const createWelcomeMessage = (member, setup = null, { canAttach = true } = {}) => {
   const profile = readGuildProfile(member.guild?.id);
-  const banner = welcomeBannerAttachment(profile?.welcome?.bannerFile, member.guild.id);
+  const banner = canAttach ? guildImageAttachment('welcome-banners', member.guild.id, profile?.welcome?.bannerFile) : null;
+  const logo = resolveGuildLogo(member.guild, { canAttach });
+  const files = [...(banner ? [banner] : []), ...logo.files];
 
   if (profile?.welcome?.style === 'carte') {
-    return { embeds: [createCardWelcomeEmbed(member, profile, banner?.name)], files: banner ? [banner] : [] };
+    return { embeds: [createCardWelcomeEmbed(member, profile, banner?.name, logo.url)], files };
   }
 
-  const embed = createWelcomeEmbed(member, setup);
+  const embed = createWelcomeEmbed(member, setup, logo.url);
   if (banner) embed.setImage(`attachment://${banner.name}`);
-  return { embeds: [embed], files: banner ? [banner] : [] };
+  return { embeds: [embed], files };
 };
 
 module.exports = createWelcomeEmbed;

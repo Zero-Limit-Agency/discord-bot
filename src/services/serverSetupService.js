@@ -237,7 +237,7 @@ const runServerSetup = async ({
   }
 
   if (setupSave?.ok) {
-    await require('./store').flush();
+    await require('./store').flush(guild.id);
     // The server's own look (color, footer, welcome) comes from the template
     // and its theme; a theme chosen now replaces the previous color.
     seedGuildProfileFromTemplate(guild.id, prepared.planResult.template, userId, {

@@ -208,6 +208,7 @@ const createTicket = async (interaction) => {
     || null;
 
   if (!panel) {
+    logger.warn('Ticket button without settings', { guildId: guild.id, channelId: interaction.channelId });
     await interaction.reply({ content: tell(interaction, 'ticket.notConfigured'), flags: MessageFlags.Ephemeral });
     return;
   }

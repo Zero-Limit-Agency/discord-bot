@@ -69,6 +69,12 @@ const createBuildJobStore = ({ jobsDirectoryPath = defaultJobsDirectoryPath } = 
     return path.join(jobsDirectoryPath, jobName(job.runId));
   };
 
+  const listGuildJobs = (guildId) => local.list('.')
+    .filter((name) => name.endsWith('.json'))
+    .map((name) => local.read(name, null))
+    .filter((job) => job?.runId && job.guildId === guildId);
+  const deleteGuildJobs = (guildId) => listGuildJobs(guildId).forEach((job) => local.write(jobName(job.runId), null));
+
   const normalizeJob = (job) => {
     const now = new Date().toISOString();
     const status = allowedStatuses.has(job.status) ? job.status : 'queued';
@@ -219,6 +225,8 @@ const createBuildJobStore = ({ jobsDirectoryPath = defaultJobsDirectoryPath } = 
     updateJob,
     recordProgress,
     reconcileInterruptedJobs,
+    listGuildJobs,
+    deleteGuildJobs,
   };
 };
 
@@ -230,5 +238,7 @@ module.exports = {
   getBuildJob: defaultStore.readJob,
   updateBuildJob: defaultStore.updateJob,
   recordBuildProgress: defaultStore.recordProgress,
+  listGuildBuildJobs: defaultStore.listGuildJobs,
+  deleteGuildBuildJobs: defaultStore.deleteGuildJobs,
   reconcileInterruptedBuildJobs: defaultStore.reconcileInterruptedJobs,
 };

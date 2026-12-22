@@ -1,6 +1,6 @@
 const { EmbedBuilder } = require('discord.js');
 const { formatColor, readGuildProfile } = require('../services/guildProfileStore');
-const { resolveGuildBranding } = require('../services/guildBranding');
+const { resolveGuildBranding, resolveGuildLogo } = require('../services/guildBranding');
 const { LANGUAGES, resolveGuildLanguage, t } = require('../i18n');
 
 /*
@@ -10,7 +10,7 @@ const { LANGUAGES, resolveGuildLanguage, t } = require('../i18n');
 
 const origin = (value) => (value ? '' : ' *(par défaut)*');
 
-const createGuildProfileEmbed = (guild, { title = 'Personnalisation du serveur', notes = [] } = {}) => {
+const createGuildProfileMessage = (guild, { title = 'Personnalisation du serveur', notes = [] } = {}) => {
   const profile = readGuildProfile(guild.id) || { branding: {}, welcome: {} };
   const branding = resolveGuildBranding(guild);
   const welcome = profile.welcome || {};
@@ -24,7 +24,7 @@ const createGuildProfileEmbed = (guild, { title = 'Personnalisation du serveur',
       { name: 'Nom affiché', value: `${branding.name}${origin(profile.branding.name)}`, inline: true },
       { name: 'Couleur', value: `${formatColor(branding.color)}${origin(profile.branding.color !== undefined)}`, inline: true },
       { name: 'Pied de message', value: `${branding.footer}${origin(profile.branding.footer)}`, inline: true },
-      { name: 'Logo', value: profile.branding.logoUrl ? `[lien](${profile.branding.logoUrl})` : 'Icône du serveur *(par défaut)*', inline: true },
+      { name: 'Logo', value: profile.branding.logoFile ? 'Image importée' : profile.branding.logoUrl ? `[lien](${profile.branding.logoUrl})` : 'Icône du serveur *(par défaut)*', inline: true },
       { name: 'Nom du bot ici', value: `${guild.members?.me?.displayName || 'Inconnu'}${origin(guild.members?.me?.nickname)}`, inline: true },
       { name: 'Bienvenue', value: `${welcome.enabled === false ? '❌ Désactivé' : '✅ Activé'} · ${welcome.style === 'carte' ? 'carte' : 'classique'}`, inline: true },
       { name: 'Bannière de bienvenue', value: welcome.bannerFile ? 'Image importée' : welcome.bannerUrl ? `[lien](${welcome.bannerUrl})` : 'Aucune', inline: true },
@@ -35,15 +35,17 @@ const createGuildProfileEmbed = (guild, { title = 'Personnalisation du serveur',
     )
     .setFooter({ text: 'Variables : {membre} {pseudo} {serveur} {nombre}' });
 
-  if (branding.logoUrl) {
-    embed.setThumbnail(branding.logoUrl);
+  const logo = resolveGuildLogo(guild);
+
+  if (logo.url) {
+    embed.setThumbnail(logo.url);
   }
 
   if (notes.length) {
     embed.addFields({ name: 'Résultat', value: notes.join('\n').slice(0, 1024) });
   }
 
-  return embed;
+  return { embeds: [embed], files: logo.files };
 };
 
-module.exports = { createGuildProfileEmbed };
+module.exports = { createGuildProfileMessage };

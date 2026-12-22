@@ -11,7 +11,7 @@ module.exports = {
     try {
       await handleVoiceStateUpdate(oldState, newState);
     } catch (error) {
-      logger.error('Voice state handling failed', { error: error.message });
+      logger.error('Voice state handling failed', { guildId: newState.guild?.id, error: error.message });
     }
 
     if (Boolean(oldState.channelId) !== Boolean(newState.channelId)) {

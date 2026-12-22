@@ -2,6 +2,7 @@ const { createHash } = require('node:crypto');
 const { ChannelType, EmbedBuilder, PermissionsBitField } = require('discord.js');
 const config = require('../../config');
 const store = require('../store');
+const { EXPIRING_LINK_ERROR, isExpiringLink } = require('../guildImageStore');
 const maintenance = require('../maintenanceService');
 const { state } = require('./state');
 const bindings = require('../featureBindingService');
@@ -60,7 +61,7 @@ function feature(guild, data) {
       if (options.staffRoleIds) bindings.setBindings(...args, {
         staffRoleIds: [...new Set([...(current.bindings.staffRoleIds || []), ...options.staffRoleIds])],
       });
-      await store.flush();
+      await store.flush(guild.id);
       const panels = await syncFeaturePanels(guild, current.features);
       check(!panels.warnings.length, panels.warnings.join(' '));
       return current;
@@ -79,10 +80,13 @@ async function prepare(guild, action, snapshot) {
   if (op === 'profile') {
     const patch = pick(data, 'branding welcome language site');
     if (patch.branding) pick(patch.branding, 'name color logoUrl footer');
+    for (const link of [patch.branding?.logoUrl, patch.welcome?.bannerUrl]) check(!isExpiringLink(link), EXPIRING_LINK_ERROR);
     if (patch.welcome) pick(patch.welcome, 'title message bannerUrl style enabled');
     if (patch.site) pick(patch.site, 'url');
     return item(() => require('../guildProfileStore').updateGuildProfile(guild.id, draft => {
       for (const [k,v] of Object.entries(patch)) draft[k] = typeof v === 'object' ? { ...draft[k], ...v } : v;
+      if (patch.branding?.logoUrl) delete draft.branding.logoFile;
+      if (patch.welcome?.bannerUrl) delete draft.welcome.bannerFile;
       return draft;
     }, 'cli'), snapshot.profile);
   }
@@ -190,7 +194,7 @@ async function run(guild, plan, options = {}) {
     try {
       await store.log(guild.id, 'cli', 'start.' + step.op);
       const outcome = await store.as('cli', step.run);
-      await store.flush();
+      await store.flush(guild.id);
       check(outcome && outcome.ok !== false && !outcome.errors?.length && outcome.setupSave?.ok !== false, 'Échec ou résultat partiel.');
       result.completed.push({ op: step.op, id: outcome.id || step.id, notes: outcome.notes || outcome.warnings });
       await store.log(guild.id, 'cli', 'done.' + step.op);

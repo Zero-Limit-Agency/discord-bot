@@ -6,7 +6,7 @@ const {
 } = require('discord.js');
 const logger = require('../utils/logger');
 const { getGuildBinding } = require('../services/guildSetupStore');
-const { resolveGuildBranding } = require('../services/guildBranding');
+const { resolveGuildBranding, resolveGuildLogo } = require('../services/guildBranding');
 const { buildPlanningPayload, formatWeek, planningWeek } = require('../services/planningService');
 
 /*
@@ -103,6 +103,7 @@ module.exports = {
         text: interaction.options.getString('message')?.replace(/\\n/g, '\n'),
         style,
         branding: resolveGuildBranding(guild),
+        logo: resolveGuildLogo(guild),
       }));
 
       logger.info('Planning posted', { guildId: guild.id, channelId: channel.id, userId: interaction.user.id, week: formatWeek(week) });

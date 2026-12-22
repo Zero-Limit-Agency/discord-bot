@@ -18,11 +18,11 @@ const { getThemeColor, listColorThemes, normalizeThemeName } = require('../servi
 const { readGuildSetup } = require('../services/guildSetupStore');
 const { refreshFeaturePanels } = require('../services/featurePanels');
 const { recolorBotEmbeds, recolorBuiltRoles, themeColorMapper } = require('../services/roleRecolorService');
-const { createGuildProfileEmbed } = require('../embeds/guildProfileEmbed');
+const { createGuildProfileMessage } = require('../embeds/guildProfileEmbed');
 const { runSiteStatusCheck } = require('../services/siteStatus');
 const { refreshGuildCounters } = require('../services/counterService');
 const { LANGUAGES, listLanguages, normalizeLanguage } = require('../i18n');
-const { removeWelcomeBanner, saveWelcomeBanner } = require('../services/welcomeBannerStore');
+const { EXPIRING_LINK_ERROR, isExpiringLink, removeGuildImage, saveGuildImage } = require('../services/guildImageStore');
 
 /*
  * /config: what members of THIS server see in the bot's messages.
@@ -117,8 +117,13 @@ const handleLogo = async (interaction, notes) => {
     return 'Le lien du logo doit commencer par `https://`.';
   }
 
+  if (isExpiringLink(url)) return EXPIRING_LINK_ERROR;
+
+  removeGuildImage('logos', interaction.guild.id);
+
   updateGuildProfile(interaction.guild.id, (draft) => {
     const branding = { ...draft.branding };
+    delete branding.logoFile;
 
     if (url) {
       branding.logoUrl = url;
@@ -211,6 +216,8 @@ const handleWelcome = async (interaction, notes) => {
     return 'Le lien de la bannière doit commencer par `https://` (ou écris `aucune` pour la retirer).';
   }
 
+  if (isExpiringLink(banner)) return EXPIRING_LINK_ERROR;
+
   if (title === null && message === null && banner === null && !image && style === null && enabled === null) {
     return 'Indique au moins un changement : titre, message, bannière, image, style ou actif.';
   }
@@ -218,11 +225,11 @@ const handleWelcome = async (interaction, notes) => {
   let bannerFile = null;
 
   if (image) {
-    const saved = await saveWelcomeBanner(interaction.guild.id, image);
+    const saved = await saveGuildImage('welcome-banners', interaction.guild.id, image);
     if (saved.error) return saved.error;
     bannerFile = saved.file;
   } else if (banner === 'aucune') {
-    removeWelcomeBanner(interaction.guild.id);
+    removeGuildImage('welcome-banners', interaction.guild.id);
   }
 
   updateGuildProfile(interaction.guild.id, (draft) => {
@@ -304,6 +311,7 @@ const handleLanguage = async (interaction, notes) => {
 
 const handleReset = async (interaction, notes) => {
   const removed = deleteGuildProfile(interaction.guild.id);
+  for (const kind of ['welcome-banners', 'logos']) removeGuildImage(kind, interaction.guild.id);
   notes.push(removed ? '♻️ Personnalisation supprimée : les valeurs par défaut sont utilisées.' : 'Rien à réinitialiser.');
 
   if (removed) {
@@ -458,7 +466,7 @@ module.exports = {
     const subcommand = interaction.options.getSubcommand();
 
     if (subcommand === 'voir') {
-      await interaction.reply({ embeds: [createGuildProfileEmbed(interaction.guild)], ...ephemeral });
+      await interaction.reply({ ...createGuildProfileMessage(interaction.guild), ...ephemeral });
       return;
     }
 
@@ -492,8 +500,6 @@ module.exports = {
       customized: Boolean(readGuildProfile(interaction.guildId)),
     });
 
-    await interaction.editReply({
-      embeds: [createGuildProfileEmbed(interaction.guild, { title: 'Personnalisation mise à jour', notes })],
-    });
+    await interaction.editReply(createGuildProfileMessage(interaction.guild, { title: 'Personnalisation mise à jour', notes }));
   },
 };

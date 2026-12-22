@@ -50,7 +50,7 @@ const readMaintenanceState = id => {
 };
 const writeMaintenanceState = async (id, state) => {
   storage.put(id, 'maintenance', state);
-  await storage.flush();
+  await storage.flush(id);
 };
 
 const serializeOverwrites = (channel) => Array.from(channel.permissionOverwrites.cache.values()).map((overwrite) => ({

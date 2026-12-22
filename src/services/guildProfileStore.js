@@ -22,6 +22,8 @@ const DEFAULT_WELCOME = Object.freeze({
 
 const MAX = { name: 80, footer: 120, title: 256, message: 1500, url: 500 };
 
+const IMAGE_FILE = /^\d{5,25}\.(png|jpe?g|gif|webp)$/i;
+
 const cache = new Map();
 const isSafeGuildId = (guildId) => /^[0-9]{5,25}$/.test(String(guildId || ''));
 
@@ -75,6 +77,9 @@ const sanitizeProfile = (raw = {}) => {
   if (color !== null) profile.branding.color = color;
   if (logoUrl && isHttpUrl(logoUrl)) profile.branding.logoUrl = logoUrl;
 
+  // Logo uploaded as a file, stored in DATA_DIR/logos (see guildImageStore).
+  if (typeof branding.logoFile === 'string' && IMAGE_FILE.test(branding.logoFile)) profile.branding.logoFile = branding.logoFile;
+
   const title = cleanString(welcome.title, MAX.title);
   const message = cleanString(welcome.message, MAX.message);
   const bannerUrl = cleanString(welcome.bannerUrl, MAX.url);
@@ -83,7 +88,7 @@ const sanitizeProfile = (raw = {}) => {
   if (message) profile.welcome.message = message;
   if (bannerUrl && isHttpUrl(bannerUrl)) profile.welcome.bannerUrl = bannerUrl;
   // Banner uploaded with /config bienvenue image:, stored in DATA_DIR/welcome-banners.
-  if (typeof welcome.bannerFile === 'string' && /^\d{5,25}\.(png|jpe?g|gif|webp)$/i.test(welcome.bannerFile)) profile.welcome.bannerFile = welcome.bannerFile;
+  if (typeof welcome.bannerFile === 'string' && IMAGE_FILE.test(welcome.bannerFile)) profile.welcome.bannerFile = welcome.bannerFile;
   // "carte": server name and logo on top, member avatar, banner, no links nor count.
   if (welcome.style === 'carte') profile.welcome.style = 'carte';
   if (welcome.enabled === false) profile.welcome.enabled = false;
@@ -128,7 +133,7 @@ const writeGuildProfile = (guildId, profile, updatedBy = null) => {
   for (const key of ['branding', 'welcome', 'language', 'site']) delete preserved[key];
   const clean = sanitizeProfile(profile);
   for (const [section, fields] of Object.entries({
-    branding: ['name', 'color', 'footer', 'logoUrl'],
+    branding: ['name', 'color', 'footer', 'logoUrl', 'logoFile'],
     welcome: ['title', 'message', 'bannerUrl', 'bannerFile', 'style', 'enabled'],
   })) {
     const extras = Object.fromEntries(Object.entries(raw[section] || {}).filter(([key]) => !fields.includes(key)));
@@ -213,6 +218,7 @@ const seedGuildProfileFromTemplate = (guildId, template, updatedBy = null, { ove
 
   const result = updateGuildProfile(guildId, (draft) => {
     const branding = { ...seed.branding, ...draft.branding };
+    if (branding.logoFile) delete branding.logoUrl;
 
     if (overwriteColor && seed.branding.color !== undefined) {
       branding.color = seed.branding.color;

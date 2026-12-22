@@ -31,11 +31,13 @@ function inventory(folder, homeId = '') {
     const groups = kind === 'temp-voice' ? data : data.guilds;
     for (const [id, value] of Object.entries(groups)) add(id, kind, value);
   }
-  for (const file of source.list('welcome-banners')) {
-    if (!/^[0-9]+\.(jpg|jpeg|png|gif|webp)$/.test(file)) throw new Error('Bannière non reconnue.');
-    const bytes = fs.readFileSync(source.banner(file));
-    if (bytes.length > 8388608) throw new Error('Bannière trop grande.');
-    add(file.split('.')[0], 'welcome-banners', { file, bytes });
+  for (const kind of ['welcome-banners', 'logos']) {
+    for (const file of source.list(kind)) {
+      if (!/^[0-9]+\.(jpg|jpeg|png|gif|webp)$/.test(file)) throw new Error('Image non reconnue.');
+      const bytes = fs.readFileSync(source.image(kind, file));
+      if (bytes.length > 8388608) throw new Error('Image trop grande.');
+      add(file.split('.')[0], kind, { file, bytes });
+    }
   }
   const posts = source.read('social-posts.json', null);
   if (posts && !homeId) throw new Error('GUILD_ID requis pour les réseaux historiques.');

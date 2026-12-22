@@ -3,12 +3,13 @@ const {
   MessageFlags, ModalBuilder, PermissionFlagsBits, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 const { isBotOwner } = require('../utils/permissions');
-const { createGuildProfileEmbed } = require('../embeds/guildProfileEmbed');
+const { createGuildProfileMessage } = require('../embeds/guildProfileEmbed');
 const { listColorThemes } = require('../services/colorThemes');
 const { LANGUAGES, t, resolveGuildLanguage } = require('../i18n');
 const { getGuildBinding, updateGuildSetup } = require('../services/guildSetupStore');
 const { updateGuildProfile } = require('../services/guildProfileStore');
 const privateChannel = require('../utils/privateChannel');
+const { EXPIRING_LINK_ERROR, isExpiringLink, removeGuildImage, saveGuildImage } = require('../services/guildImageStore');
 const store = require('../services/store');
 
 const ephemeral = { flags: MessageFlags.Ephemeral };
@@ -34,7 +35,7 @@ function adapt(i, name, values) {
 }
 
 function show(i) {
-  return i.reply({ ...ephemeral, embeds: [createGuildProfileEmbed(i.guild)], components: [
+  return i.reply({ ...ephemeral, ...createGuildProfileMessage(i.guild), components: [
     row(button('look', 'Apparence', ButtonStyle.Primary), button('profil', 'Identité du bot'), button('bienvenue', 'Bienvenue'), button('site', 'Site')),
     row(menu('theme', 'Couleur des messages', listColorThemes().map(({ label, value }) => ({ label, value })))),
     row(menu('langue', 'Langue', Object.entries(LANGUAGES).map(([value, entry]) => ({ label: entry.label, value })))),
@@ -87,19 +88,28 @@ function readFields(i, name) {
 async function appearance(i, values) {
   if (values.hex && !/^#?[a-f0-9]{6}$/i.test(values.hex)) return i.reply({ ...ephemeral, content: 'Code hexadécimal invalide.' });
   if (values.lien && !/^https:\/\//.test(values.lien)) return i.reply({ ...ephemeral, content: 'Adresse HTTPS requise.' });
+  if (isExpiringLink(values.lien)) return i.reply({ ...ephemeral, content: EXPIRING_LINK_ERROR });
   await i.deferReply(ephemeral);
-  if (values.logo) await require('../utils/download').download(values.logo);
+  const logo = values.logo ? await saveGuildImage('logos', i.guildId, values.logo) : null;
+  if (logo?.error) return i.editReply({ content: logo.error });
+  if (!logo && values.lien) removeGuildImage('logos', i.guildId);
   const result = updateGuildProfile(i.guildId, draft => {
     if (values.nom) draft.branding.name = values.nom;
     if (values.pied) draft.branding.footer = values.pied;
     if (values.hex) draft.branding.color = parseInt(values.hex.replace('#', ''), 16);
-    if (values.logo || values.lien) draft.branding.logoUrl = values.logo?.url || values.lien;
+    if (logo) {
+      draft.branding.logoFile = logo.file;
+      delete draft.branding.logoUrl;
+    } else if (values.lien) {
+      draft.branding.logoUrl = values.lien;
+      delete draft.branding.logoFile;
+    }
     return draft;
   }, i.user.id);
   if (!result.ok) throw new Error(result.error);
-  await store.flush();
+  await store.flush(i.guildId);
   await require('../services/featurePanels').refreshFeaturePanels(i.guild);
-  return i.editReply({ embeds: [createGuildProfileEmbed(i.guild)] });
+  return i.editReply(createGuildProfileMessage(i.guild));
 }
 
 async function postPlanningPanel(i, channel) {
@@ -125,7 +135,10 @@ async function route(i) {
   }
   if (!isBotOwner(i.user.id)) return refuse();
   const config = (key, values) => require('../commands/config').execute(adapt(i, key, values));
-  if (action === 'voir') return i.reply({ ...ephemeral, embeds: [createGuildProfileEmbed(i.guild), require('../commands/fonctions').buildSummary(i.guild)] });
+  if (action === 'voir') {
+    const profile = createGuildProfileMessage(i.guild);
+    return i.reply({ ...ephemeral, ...profile, embeds: [...profile.embeds, require('../commands/fonctions').buildSummary(i.guild)] });
+  }
   if (action === 'reset') return i.reply({ ...ephemeral, content: 'Réinitialiser uniquement le profil de ce serveur ?',
     components: [row(button('confirm', 'Confirmer la réinitialisation', ButtonStyle.Danger))] });
   if (action === 'confirm') return config('reinitialiser', {});
@@ -147,10 +160,10 @@ async function route(i) {
 async function handle(i) {
   try {
     await store.as(i.user.id, () => route(i));
-    await store.flush();
+    await store.flush(i.guildId);
   } catch (error) {
-    require('../utils/logger').error('Panneau indisponible', { error: error.message });
-    const data = { ...ephemeral, content: 'Opération interrompue. Vérifie les réglages avant de réessayer.' };
+    require('../utils/logger').error('Panneau indisponible', { guildId: i.guildId, error: error.message });
+    const data = { ...ephemeral, content: error.code === 'STORE_PENDING' ? `⏳ ${error.message}` : 'Opération interrompue. Vérifie les réglages avant de réessayer.' };
     return i.deferred || i.replied ? i.followUp(data) : i.reply(data);
   }
 }

@@ -37,7 +37,7 @@ module.exports = {
       || await member.guild.channels.fetch(welcomeChannelId).catch(() => null);
 
     if (!channel || !channel.isTextBased()) {
-      logger.warn('Welcome channel not found or not text-based', { channelId: welcomeChannelId });
+      logger.warn('Welcome channel not found or not text-based', { guildId: member.guild.id, channelId: welcomeChannelId });
       return;
     }
 
@@ -48,6 +48,7 @@ module.exports = {
 
     if (!permissions?.has(PermissionFlagsBits.ViewChannel) || !canSendMessages || !permissions.has(PermissionFlagsBits.EmbedLinks)) {
       logger.warn('Missing permissions for welcome message', {
+        guildId: member.guild.id,
         channelId: channel.id,
         userId: member.id,
       });
@@ -55,16 +56,19 @@ module.exports = {
     }
 
     try {
-      const welcome = createWelcomeMessage(member, readGuildSetup(member.guild.id));
+      const welcome = createWelcomeMessage(member, readGuildSetup(member.guild.id), {
+        // Without "Attach files" the uploaded banner and logo are left out.
+        canAttach: permissions.has(PermissionFlagsBits.AttachFiles),
+      });
       await channel.send({
         content: `${member}`,
         embeds: welcome.embeds,
-        // Without "Attach files" the uploaded banner is left out.
-        files: permissions.has(PermissionFlagsBits.AttachFiles) ? welcome.files : [],
+        files: welcome.files,
       });
       logger.info('Welcome message sent', { userId: member.id, channelId: channel.id });
     } catch (error) {
       logger.error('Failed to send welcome message', {
+        guildId: member.guild.id,
         userId: member.id,
         channelId: channel.id,
         error: error.message,

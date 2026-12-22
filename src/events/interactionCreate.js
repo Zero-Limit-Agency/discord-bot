@@ -96,7 +96,7 @@ module.exports = {
       try {
         await handler(interaction);
       } catch (error) {
-        logger.error('Component interaction failed', { customId: interaction.customId, error: error.message });
+        logger.error('Component interaction failed', { guildId: interaction.guildId, customId: interaction.customId, error: error.message });
         const payload = { content: 'Cette action a échoué, réessaie dans un instant.', flags: MessageFlags.Ephemeral };
         await (interaction.deferred || interaction.replied ? interaction.followUp(payload) : interaction.reply(payload)).catch(() => null);
       }
@@ -159,7 +159,7 @@ module.exports = {
       await store.log(interaction.guildId, interaction.user.id, interaction.commandName);
       await store.as(interaction.user.id, () => require('../services/draftTemplateStore').inGuild(interaction.guildId,
         () => require('../services/ai/aiClient').withBudget(() => command.execute(interaction))));
-      await store.flush();
+      await store.flush(interaction.guildId);
       logger.info('Slash command executed', {
         command: interaction.commandName,
         userId: interaction.user.id,
@@ -179,7 +179,9 @@ module.exports = {
       });
 
       const payload = {
-        content: `La commande /${safeString(interaction.commandName, 'inconnue')} a planté : ${safeString(error?.message, 'erreur inconnue.')}`.slice(0, 1900),
+        content: error?.code === 'STORE_PENDING'
+          ? `⏳ ${error.message}`
+          : `La commande /${safeString(interaction.commandName, 'inconnue')} a planté : ${safeString(error?.message, 'erreur inconnue.')}`.slice(0, 1900),
         flags: MessageFlags.Ephemeral,
       };
 

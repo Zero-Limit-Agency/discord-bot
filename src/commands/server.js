@@ -11,6 +11,7 @@ const { handleSetup } = require('./server/setup');
 const { handleModify } = require('./server/modify');
 const { handleMaintenance } = require('./server/maintenance');
 const { handleWipe } = require('./server/wipe');
+const { handleForget } = require('./server/forget');
 
 const templateOption = (option) => option
   .setName('template')
@@ -160,6 +161,14 @@ module.exports = {
         .setDescription('Supprimer aussi les rôles (par défaut : oui).')
         .setRequired(false)))
     .addSubcommand((subcommand) => subcommand
+      .setName('oublier')
+      .setDescription('Supprimer toutes les données que le bot garde sur un serveur (Discord ne change pas).')
+      .addStringOption((option) => option
+        .setName('serveur')
+        .setDescription('ID d\'un autre serveur, même si le bot l\'a quitté (sinon : ce serveur).')
+        .setRequired(false)
+        .setMaxLength(25)))
+    .addSubcommand((subcommand) => subcommand
       .setName('status')
       .setDescription('Voir ce que le bot a construit et branché sur ce serveur.')),
   async autocomplete(interaction) {
@@ -205,6 +214,9 @@ module.exports = {
         return;
       case 'effacer':
         await handleWipe(interaction);
+        return;
+      case 'oublier':
+        await handleForget(interaction);
         return;
       case 'status':
         await handleStatus(interaction);

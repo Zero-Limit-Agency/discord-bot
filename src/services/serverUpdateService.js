@@ -494,7 +494,7 @@ const applyServerUpdate = async ({
   }
 
   if (record) {
-    await require('./store').flush();
+    await require('./store').flush(guild.id);
     seedGuildProfileFromTemplate(guild.id, template, userId, { overwriteColor: themeChanged });
 
     if (record.liveFeatures !== false) {

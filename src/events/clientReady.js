@@ -7,6 +7,7 @@ const { sweepTemporaryChannels } = require('../services/tempVoiceService');
 const { startYoutubeWatcher } = require('../services/youtubeWatcher');
 const { syncAllGuildCommands } = require('../services/commandSync');
 const { catchUpMemberRoles } = require('../services/memberRoleService');
+const { startOwnerAlerts } = require('../services/ownerAlerts');
 const { startPortfolioOfMonth } = require('../services/portfolioOfMonthService');
 
 module.exports = {
@@ -17,6 +18,8 @@ module.exports = {
       tag: client.user.tag,
       guilds: client.guilds.cache.size,
     });
+
+    startOwnerAlerts(client);
 
     if (!require('../config').botOwnerIds.length) {
       logger.warn('BOT_OWNER_IDS is empty. Slash commands and autocomplete are disabled.');

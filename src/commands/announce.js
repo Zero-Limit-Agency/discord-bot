@@ -6,7 +6,7 @@ const {
 } = require('discord.js');
 const logger = require('../utils/logger');
 const { isStaffMember } = require('../utils/permissions');
-const { resolveGuildBranding } = require('../services/guildBranding');
+const { resolveGuildBranding, resolveGuildLogo } = require('../services/guildBranding');
 
 const ANNOUNCE_PERMISSION_ERROR = 'Tu n\'as pas la permission d\'utiliser cette commande.';
 const ANNOUNCE_CHANNEL_ERROR = 'Je ne peux pas envoyer d\'embed dans ce salon (ou mentionner tout le monde).';
@@ -124,11 +124,14 @@ module.exports = {
       return;
     }
 
+    const logo = resolveGuildLogo(interaction.guild, {
+      canAttach: Boolean(channel.permissionsFor(botMember)?.has(PermissionFlagsBits.AttachFiles)),
+    });
     const embed = new EmbedBuilder()
       .setColor(color)
       .setTitle(title)
       .setDescription(message)
-      .setAuthor({ name: branding.name, iconURL: branding.logoUrl || undefined })
+      .setAuthor({ name: branding.name, iconURL: logo.url || undefined })
       .setTimestamp();
 
     if (image) {
@@ -141,6 +144,7 @@ module.exports = {
       await channel.send({
         content,
         embeds: [embed],
+        files: logo.files,
         allowedMentions: mention === 'none' ? { parse: [] } : { parse: ['everyone'] },
       });
 
